@@ -217,8 +217,8 @@ export function registerAndroidDevice(
 	if (!device.available) return;
 	ctx.extension((pi) => {
 		pi.on("tool_call", (event) => {
-			if (event.toolName.startsWith("computer_")) return { block: true, reason: ANDROID_SCREEN_REQUIRED };
-			if (["bash", "powershell", "phone_shell"].includes(event.toolName)) {
+			if (event.toolName.startsWith("computer_") || ["device_open", "device_screenshot"].includes(event.toolName)) return { block: true, reason: ANDROID_SCREEN_REQUIRED };
+			if (["bash", "powershell", "phone_shell", "device_run"].includes(event.toolName)) {
 				const command = (event.input as { command?: unknown }).command;
 				if (typeof command === "string" && androidUiCommand(command)) return { block: true, reason: ANDROID_SCREEN_REQUIRED };
 			}

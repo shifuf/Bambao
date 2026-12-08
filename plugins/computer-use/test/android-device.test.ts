@@ -92,6 +92,10 @@ describe("local Android device host", () => {
 		const { guard } = chatTools(device, file);
 		expect(guard({ toolName: "bash", input: { command: "su -c 'am start -n com.android.settings/.Settings'" } })).toMatchObject({ block: true });
 		expect(guard({ toolName: "computer_launch", input: { app: "Settings" } })).toMatchObject({ block: true });
+		expect(guard({ toolName: "device_open", input: { target: "com.android.settings" } })).toMatchObject({ block: true });
+		expect(guard({ toolName: "device_screenshot", input: {} })).toMatchObject({ block: true });
+		expect(guard({ toolName: "device_run", input: { command: "su -c 'am start -n com.android.settings/.Settings'" } })).toMatchObject({ block: true });
+		expect(guard({ toolName: "device_run", input: { command: "pm list packages" } })).toBeUndefined();
 		expect(guard({ toolName: "phone_apps", input: { action: "open", packageName: "com.android.settings" } })).toBeUndefined();
 		expect(guard({ toolName: "bash", input: { command: "pm list packages" } })).toBeUndefined();
 	});

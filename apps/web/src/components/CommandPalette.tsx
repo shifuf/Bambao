@@ -27,6 +27,7 @@ const M = defineMessages({
 		account: "Bambao 账号",
 		gateways: "AI 网关",
 		voice: "语音输入",
+		pet: "八宝",
 		channels: "IM 通道",
 		modes: "模式",
 		subagents: "子代理",
@@ -67,6 +68,7 @@ const M = defineMessages({
 		account: "Bambao account",
 		gateways: "AI Gateways",
 		voice: "Voice input",
+		pet: "Bambao pet",
 		channels: "IM channels",
 		modes: "Modes",
 		subagents: "Subagents",
@@ -88,7 +90,7 @@ const M = defineMessages({
 	},
 });
 
-const TABS: SettingsTab[] = ["general", "appearance", "chat", "agents", "gateways", "voice", "channels", "modes", "subagents", "skills", "mcp", "connectors", "ssh", "market", "plugins", "runtimes", "android", "network", "shares", "veil", "platforms", "usage", "logs", "about"];
+const TABS: SettingsTab[] = ["general", "appearance", "chat", "agents", "gateways", "voice", "pet", "channels", "modes", "subagents", "skills", "mcp", "connectors", "ssh", "market", "plugins", "runtimes", "android", "network", "shares", "veil", "platforms", "usage", "logs", "about"];
 
 interface Item {
 	id: string;
