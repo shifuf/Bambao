@@ -18,6 +18,10 @@ object DeviceIpcChecks {
             }
             return
         }
+        for (command in listOf("am start -n com.android.settings/.Settings", "su -c 'am start --display 0'", "adb shell input tap 1 2", "cmd activity start-activity", "monkey -p com.android.settings 1")) {
+            check(runCatching { DeviceShell.requireBackgroundCommand(command) }.isFailure) { "Main-screen command was accepted" }
+        }
+        for (command in listOf("id", "dumpsys activity activities", "pm list packages", "./gradlew assembleDebug")) DeviceShell.requireBackgroundCommand(command)
         val occupied = java.util.concurrent.CountDownLatch(4)
         val release = java.util.concurrent.CountDownLatch(1)
         val server = DeviceHttp("private-test-token") { path, _ ->

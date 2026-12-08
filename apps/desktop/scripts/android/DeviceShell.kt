@@ -16,6 +16,10 @@ class DeviceShell {
 
     companion object {
         fun quote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+        fun requireBackgroundCommand(command: String) {
+            val ui = Regex("(?:^|[\\s;'\"`|&()])(?:/[^\\s;'\"`|&()]+/)?(?:am\\s+start(?:-activity)?|cmd\\s+activity\\s+start(?:-activity)?|monkey|input|screencap|screenrecord)(?=\\s|$)", RegexOption.IGNORE_CASE)
+            require(!ui.containsMatchIn(command)) { "Use phone_apps and phone_display for app launches and GUI input. Main-screen operation is disabled." }
+        }
     }
 
     fun cancel(id: String): JSONObject {

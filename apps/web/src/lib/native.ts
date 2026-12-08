@@ -4,6 +4,8 @@
  * shell cannot work out on its own: the app theme is a user preference, unrelated to the phone's dark mode.
  */
 interface AndroidHost {
+	/** Refresh the ongoing service notification when the current conversation changes. */
+	conversation?: (title: string, running: boolean, language: string) => void;
 	/** True for a dark app theme (light bar icons); false for a light one (dark bar icons). */
 	theme?: (dark: boolean) => void;
 	/** Saves a download link into the phone's Downloads folder via DownloadManager. */
@@ -21,6 +23,14 @@ interface AndroidHost {
 	haptic?: (kind: string) => void;
 	/** Opens a folder in the phone's Files app; false when no Files app could show it. */
 	openFolder?: (path: string) => boolean;
+}
+
+export function setNativeConversation(title: string, running: boolean, language: "zh" | "en"): void {
+	try {
+		window.BambaoHost?.conversation?.(title.trim().slice(0, 200), running, language);
+	} catch {
+		// A previous Android build may not implement this bridge method yet.
+	}
 }
 
 declare global {

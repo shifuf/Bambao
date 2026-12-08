@@ -92,7 +92,9 @@ object DisplayWorker {
             val resolved = command(listOf("cmd", "package", "resolve-activity", "--brief", "--user", "0", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", packageName))
             val component = resolved.getString("stdout").lineSequence().lastOrNull { it.contains('/') && !it.contains(' ') }
                 ?: throw IllegalArgumentException("This app has no launchable activity")
-            val result = command(listOf("am", "start", "-W", "--display", id.toString(), "--user", "0", "-f", "0x18000000", "-n", component))
+            // A background display does not become the system's top-resumed display. Do not wait
+            // for that transition with -W; the next observation waits for a new display frame.
+            val result = command(listOf("am", "start", "--display", id.toString(), "--user", "0", "-f", "0x18000000", "-n", component))
             val combined = result.getString("stdout") + result.getString("stderr")
             require(result.getInt("exitCode") == 0 && !combined.contains("Error:", true) && !combined.contains("SecurityException")) { combined }
             frameNotBefore = SystemClock.elapsedRealtimeNanos()
@@ -261,6 +263,7 @@ object DisplayWorker {
 
     private fun create(context: Context, body: JSONObject): JSONObject {
         release()
+        require(Build.VERSION.SDK_INT >= 34) { "This device cannot guarantee independent display focus. Phone app operation requires Android 14 or newer; main-screen operation is disabled." }
         width = body.optInt("width", 720)
         height = body.optInt("height", 1280)
         val density = body.optInt("density", 240)
@@ -291,10 +294,17 @@ object DisplayWorker {
             val manager = context.getSystemService(DisplayManager::class.java)
             // OWN_CONTENT_ONLY prevents mirroring. DESTROY_CONTENT_ON_REMOVAL keeps activities
             // from moving to the phone's main display when this display closes.
-            // PUBLIC | PRESENTATION | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | DESTROY_CONTENT_ON_REMOVAL | TRUSTED.
-            display = manager.createVirtualDisplay("Bambao independent screen", width, height, density, output.surface, 1 or 2 or 8 or 64 or 256 or 1024)
+            // OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED require TRUSTED on Android 14+.
+            val flags = 1 or 2 or 8 or 64 or 256 or 1024 or (1 shl 14) or (1 shl 16)
+            display = manager.createVirtualDisplay("Bambao independent screen", width, height, density, output.surface, flags)
                 ?: throw IllegalStateException("The Android display service refused a virtual display")
-            check(displayId() > 0)
+            val id = displayId()
+            val required = (1 shl 7) or (1 shl 11) or (1 shl 12)
+            check(display!!.display.flags and required == required) { "Android did not grant isolated display focus. Main-screen operation is disabled." }
+            val global = Class.forName("android.view.WindowManagerGlobal")
+            val window = global.getDeclaredMethod("getWindowManagerService").invoke(null)
+            window.javaClass.getMethod("setDisplayImePolicy", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).invoke(window, id, 2)
+            check(window.javaClass.getMethod("getDisplayImePolicy", Int::class.javaPrimitiveType).invoke(window, id) == 2) { "Cannot isolate the virtual display keyboard from the main screen" }
             return state()
         } catch (error: Throwable) {
             release()

@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createServer } from "node:http";
+import { createPublicKey, verify } from "node:crypto";
 import { CenterService } from "../src/center.ts";
+import { generateDeviceKey, handshakePayload, isUsableDeviceKey, sessionIdFromJwt } from "../src/center-device-key.ts";
 import { signRequest } from "../src/center-proxy.ts";
 import { ConfigStore } from "../src/config.ts";
 
@@ -149,6 +151,19 @@ describe("CenterService", () => {
 		await expect(center.redeem("x")).rejects.toMatchObject({ code: "centerInvalidCode" });
 	});
 
+	it("invite: parses the site's rules and results, and falls back to a built link", async () => {
+		const { center } = await setup((url, init) => {
+			if (url.pathname === "/api/v1/auth/token") return { body: { accessToken: "at", expiresIn: 900, refreshToken: "rt", gatewayKey: "k", user: { id: "u1" } } };
+			if (url.pathname === "/api/v1/invite") return { body: { enabled: true, rules: { inviterPoints: 1000, inviteePoints: 500, maxPerUser: 10 }, code: "AB12CD", invited: 2, earned: 2000, recent: [{ who: "a***@x.com", points: 1000, at: "2026-01-02T00:00:00.000Z" }, "junk"] } };
+			return base(url, init);
+		});
+		await center.loginStart();
+		await center.loginPoll();
+		const r = await center.invite();
+		expect(r).toMatchObject({ enabled: true, inviterPoints: 1000, inviteePoints: 500, maxPerUser: 10, code: "AB12CD", invited: 2, earned: 2000, link: "https://center.test/register?invite=AB12CD" });
+		expect(r.recent[0]).toEqual({ who: "a***@x.com", points: 1000, at: "2026-01-02T00:00:00.000Z" });
+	});
+
 	it("requires a login for account actions", async () => {
 		const { center } = await setup(base);
 		await expect(center.checkin()).rejects.toMatchObject({ code: "centerNotLoggedIn" });
@@ -182,5 +197,55 @@ describe("CenterService", () => {
 		expect(g?.alternates?.["anthropic-messages"]).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/ai\/api$/);
 		center.dispose();
 		upstream.close();
+	});
+
+	it("registers a device key at sign-in and signs the handshake with it, with no shared secret", async () => {
+		const sid = "11111111-2222-3333-4444-555555555555";
+		const jwt = `h.${Buffer.from(JSON.stringify({ sub: "u1", sid })).toString("base64url")}.s`;
+		let registered: string | undefined;
+		let handshakeBody: { ts: number; proof?: string; deviceSig?: string } | undefined;
+		const { center, dataDir } = await setup((url, init) => {
+			if (url.pathname === "/api/v1/auth/device") {
+				registered = (JSON.parse(String(init.body)) as { devicePublicKey?: string }).devicePublicKey;
+				return base(url, init);
+			}
+			if (url.pathname === "/api/v1/auth/token") return { body: { accessToken: jwt, expiresIn: 900, refreshToken: "rt", gatewayKey: "bb-k", user: { id: "u1" } } };
+			if (url.pathname === "/api/v1/gateway/handshake") {
+				handshakeBody = JSON.parse(String(init.body)) as typeof handshakeBody;
+				return { body: { ticket: "tk", signKey: Buffer.from("k").toString("base64url"), expiresIn: 3600 } };
+			}
+			if (url.pathname === "/api/v1/gateway/config") return { body: { ...gatewayConfig, handshake: { path: "/api/v1/gateway/handshake", proof: false } } };
+			return base(url, init);
+		});
+		await center.loginStart();
+		expect(registered).toMatch(/^[A-Za-z0-9_-]{40,100}$/);
+		await center.loginPoll();
+		expect(handshakeBody?.proof).toBeUndefined();
+		expect(handshakeBody?.deviceSig).toBeTruthy();
+		// The Center verifies exactly this: the registered public key over the session id and timestamp.
+		const pub = createPublicKey({ key: Buffer.from(registered as string, "base64url"), format: "der", type: "spki" });
+		expect(verify(null, Buffer.from(handshakePayload(sid, handshakeBody!.ts)), pub, Buffer.from(handshakeBody!.deviceSig as string, "base64url"))).toBe(true);
+		// The private half is stored owner-only on this machine and the public half matches what was registered.
+		const saved = JSON.parse(await readFile(join(dataDir, "center.json"), "utf8")) as { deviceKey?: { publicKey: string; privateKey: string } };
+		expect(saved.deviceKey?.publicKey).toBe(registered);
+		expect(isUsableDeviceKey(saved.deviceKey)).toBe(true);
+		center.dispose();
+	});
+});
+
+describe("device key", () => {
+	it("rejects a damaged or mismatched key pair", () => {
+		const a = generateDeviceKey();
+		const b = generateDeviceKey();
+		expect(isUsableDeviceKey(a)).toBe(true);
+		expect(isUsableDeviceKey({ publicKey: a.publicKey, privateKey: b.privateKey })).toBe(false);
+		expect(isUsableDeviceKey({ publicKey: a.publicKey, privateKey: "garbage" })).toBe(false);
+		expect(isUsableDeviceKey(undefined)).toBe(false);
+	});
+
+	it("reads the session id from a JWT and ignores anything else", () => {
+		expect(sessionIdFromJwt(`h.${Buffer.from(JSON.stringify({ sid: "s1" })).toString("base64url")}.x`)).toBe("s1");
+		expect(sessionIdFromJwt("at")).toBeUndefined();
+		expect(sessionIdFromJwt("a.!!!.c")).toBeUndefined();
 	});
 });

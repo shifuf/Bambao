@@ -1,15 +1,20 @@
 import clsx from "clsx";
-import { Archive, ArrowLeft, Bot as BotIcon, Plus, Upload, Users } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Archive, Ellipsis, Plus, Upload, Users } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { relativeTime, useT } from "../../lib/i18n.ts";
+import { showContextMenu } from "../../lib/contextMenu.ts";
+import { confirmDialog } from "../../lib/dialogs.ts";
 import { usePrefs } from "../../lib/prefs.ts";
 import { useIsMobile } from "../../lib/viewport.ts";
-import { setView, toast } from "../../lib/store.ts";
+import { toast } from "../../lib/store.ts";
 import { Button, Dialog, Empty } from "../ui.tsx";
 import { BotEditor } from "./BotEditor.tsx";
 import { type Bot, botById, groupsApi, type GroupSummary, useGroupsData } from "./api.ts";
+import { BotTile, hueOf } from "./BotTile.tsx";
+import { C } from "./copy.ts";
 import { GroupChat } from "./GroupChat.tsx";
 import { M } from "./messages.ts";
+import { MemberLibrary } from "./MemberLibrary.tsx";
 import { NewGroup } from "./NewGroup.tsx";
 
 const LAST_KEY = "bambao.group";
@@ -33,26 +38,30 @@ export function GroupsView() {
 	};
 
 	const all = list?.groups ?? [];
-	const groups = all.filter((g) => !g.archived);
-	const archived = all.filter((g) => g.archived);
+	// Private chats live under their member in the rail; only real groups are listed as groups.
+	const groups = all.filter((g) => !g.archived && g.kind !== "direct");
+	const archived = all.filter((g) => g.archived && g.kind !== "direct");
 	const bots = list?.bots ?? [];
+	const openMember = async (botId: string) => {
+		const r = await groupsApi.direct(botId);
+		if (!r) return toast(t("failedAction"), "error");
+		open(r.group.id);
+	};
 	// A remembered group that was deleted elsewhere falls back to the newest one (on wide screens).
 	const current = all.find((g) => g.id === openId) ?? (isMobile ? undefined : groups[0]);
 
-	const open = useCallback((id: string | null) => {
+	function open(id: string | null) {
 		setOpenId(id);
 		if (id) localStorage.setItem(LAST_KEY, id);
 		else localStorage.removeItem(LAST_KEY);
-	}, []);
+	}
 
 	const listPane = (
 		<aside className={clsx("flex min-h-0 flex-col border-r hairline", isMobile ? "w-full" : "w-72 shrink-0")}>
-			<div className="flex h-12 shrink-0 items-center justify-between px-4">
-				<span className="flex min-w-0 items-center gap-1">
-					<button type="button" onClick={() => setView("chat")} title={t("backToChat")} aria-label={t("backToChat")} className="-ml-1.5 rounded-md p-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-100">
-						<ArrowLeft className="size-4" />
-					</button>
+			<div className="flex h-12 shrink-0 items-center justify-between border-b hairline px-4">
+				<span className="flex min-w-0 items-baseline gap-1.5">
 					<span className="text-sm font-semibold text-ink-100">{t("title")}</span>
+					{groups.length > 0 && <span className="text-xs text-ink-500">{groups.length}</span>}
 				</span>
 				<span className="flex items-center gap-0.5">
 					<input
@@ -73,9 +82,9 @@ export function GroupsView() {
 					</button>
 				</span>
 			</div>
-			<div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
-				{list && all.length === 0 && (
-					<div className="px-2 py-8 text-center">
+			<div className="min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-2">
+				{list && groups.length === 0 && archived.length === 0 && (
+					<div className="px-2 py-4 text-center">
 						<p className="text-sm text-ink-300">{t("noGroups")}</p>
 						<p className="mt-1 text-xs text-ink-500">{t("noGroupsHint")}</p>
 						<Button variant="outline" className="mt-3" onClick={() => setCreating(true)}>
@@ -85,7 +94,7 @@ export function GroupsView() {
 					</div>
 				)}
 				{groups.map((g) => (
-					<GroupRow key={g.id} g={g} bots={bots} active={g.id === current?.id} onOpen={() => open(g.id)} />
+					<GroupRow key={g.id} g={g} bots={bots} active={g.id === current?.id} onOpen={() => open(g.id)} onRemoved={() => g.id === current?.id && open(null)} />
 				))}
 				{archived.length > 0 && (
 					<>
@@ -93,22 +102,18 @@ export function GroupsView() {
 							<Archive className="size-3.5" />
 							{t("archivedN", { n: archived.length })}
 						</button>
-						{showArchived && archived.map((g) => <GroupRow key={g.id} g={g} bots={bots} active={g.id === current?.id} onOpen={() => open(g.id)} />)}
+						{showArchived && archived.map((g) => <GroupRow key={g.id} g={g} bots={bots} active={g.id === current?.id} onOpen={() => open(g.id)} onRemoved={() => g.id === current?.id && open(null)} />)}
 					</>
 				)}
 			</div>
 			<div className="shrink-0 border-t hairline p-2">
-				<button type="button" onClick={() => setBotsOpen(true)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-ink-300 hover:bg-[rgb(var(--hair)/0.05)] max-md:min-h-11">
-					<BotIcon className="size-4 text-ink-400" />
-					<span className="flex-1 text-left">{t("bots")}</span>
-					<span className="font-mono text-xs text-ink-500">{bots.length}</span>
-				</button>
+				<MemberLibrary bots={bots} busy={(id) => all.some((g) => g.running && g.members.includes(id) && (g.kind === "direct" || g.id === current?.id))} activeId={current?.kind === "direct" ? current.members[0] : undefined} onChat={(id) => void openMember(id)} onEdit={() => setBotsOpen(true)} />
 			</div>
 		</aside>
 	);
 
 	const chatPane = current ? (
-		<GroupPane key={current.id} id={current.id} bots={bots} groups={all} onBack={isMobile ? () => open(null) : undefined} onRemoved={() => open(null)} />
+		<GroupPane key={current.id} id={current.id} bots={bots} groups={all} onBack={isMobile ? () => open(null) : undefined} />
 	) : (
 		<div className="grid flex-1 place-items-center">
 			<Empty icon={<Users className="size-5" />} title={t("pickGroup")}>
@@ -144,35 +149,70 @@ export function GroupsView() {
 	);
 }
 
-function GroupRow({ g, bots, active, onOpen }: { g: GroupSummary; bots: Bot[]; active: boolean; onOpen: () => void }) {
+function GroupRow({ g, bots, active, onOpen, onRemoved }: { g: GroupSummary; bots: Bot[]; active: boolean; onOpen: () => void; onRemoved: () => void }) {
 	const t = useT(M);
+	const c = useT(C);
 	const lang = usePrefs((s) => s.lang);
 	const who = g.last ? (g.last.from.kind === "user" ? t("you") : g.last.from.kind === "system" ? t("system") : (botById(bots, g.last.from.botId)?.name ?? t("removedBot"))) : "";
-	const avatars = g.members.slice(0, 3).map((id) => botById(bots, id)?.avatar ?? "").join("");
+	const menu = (x: number, y: number) =>
+		showContextMenu(x, y, [
+			{ label: g.archived ? t("unarchive") : t("archive"), run: () => void groupsApi.update(g.id, { archived: !g.archived }) },
+			{
+				label: t("remove"),
+				danger: true,
+				run: () =>
+					void (async () => {
+						if (!(await confirmDialog(t("removeConfirm", { name: g.name }), { danger: true }))) return;
+						if (await groupsApi.remove(g.id)) onRemoved();
+					})(),
+			},
+		]);
 	return (
-		<button
-			type="button"
-			onClick={onOpen}
-			className={clsx("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors max-md:min-h-14", active ? "bg-[rgb(var(--hair)/0.08)]" : "hover:bg-[rgb(var(--hair)/0.05)]")}
-		>
-			<span className="grid size-9 shrink-0 place-items-center rounded-xl bg-ink-850 text-sm tracking-[-0.2em]">{avatars || "👥"}</span>
-			<span className="min-w-0 flex-1">
-				<span className="flex items-center gap-1.5">
-					<span className="truncate text-sm text-ink-100">{g.name}</span>
-					{g.running && <span className="size-1.5 shrink-0 animate-breathe rounded-full bg-ember-400" />}
-					{g.last && <span className="ml-auto shrink-0 text-xs text-ink-500">{relativeTime(new Date(g.last.at).toISOString(), lang)}</span>}
+		<div className="group/row relative" onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY); }}>
+			<button
+				type="button"
+				onClick={onOpen}
+				className={clsx("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors max-md:min-h-14", active ? "bg-[rgb(var(--hair)/0.08)]" : "hover:bg-[rgb(var(--hair)/0.05)]")}
+			>
+				<span className="grid size-8 shrink-0 place-items-center self-start rounded-[10px] text-sm font-semibold text-white" style={{ background: `hsl(${hueOf({ name: g.name })} 52% 52%)` }} aria-hidden>
+					{[...g.name][0] ?? "#"}
 				</span>
-				<span className="block truncate text-xs text-ink-500">{g.last ? `${who}: ${g.last.text}` : g.topic || t("membersN", { n: g.members.length })}</span>
-			</span>
-		</button>
+				<span className="min-w-0 flex-1">
+					<span className="flex items-center gap-1.5">
+						<span className="truncate text-sm text-ink-100">{g.name}</span>
+						{g.running && <span className="size-1.5 shrink-0 animate-breathe rounded-full bg-ember-400" />}
+						{g.last && <span className="ml-auto shrink-0 text-xs text-ink-500 group-hover/row:invisible max-md:hidden">{relativeTime(new Date(g.last.at).toISOString(), lang)}</span>}
+					</span>
+					<span className="block truncate text-xs text-ink-500">{g.last ? `${who}: ${g.last.text}` : g.topic || t("membersN", { n: g.members.length })}</span>
+						{active && g.members.length > 0 && (
+							<span className="mt-1.5 flex gap-[3px]">
+								{g.members.slice(0, 6).map((id) => (
+									<BotTile key={id} bot={botById(bots, id)} size="xs" badge={false} />
+								))}
+							</span>
+						)}
+					</span>
+			</button>
+			<button
+				type="button"
+				aria-label={c("groupMore")}
+				onClick={(e) => {
+					const r = e.currentTarget.getBoundingClientRect();
+					menu(r.left, r.bottom + 4);
+				}}
+				className="absolute top-2 right-2 rounded-md p-0.5 text-ink-400 opacity-0 hover:bg-ink-800 hover:text-ink-100 focus:opacity-100 group-hover/row:opacity-100 max-md:opacity-100"
+			>
+				<Ellipsis className="size-4" />
+			</button>
+		</div>
 	);
 }
 
 /** Loads one group and keeps it fresh while it is open. */
-function GroupPane({ id, bots, groups, onBack, onRemoved }: { id: string; bots: Bot[]; groups: GroupSummary[]; onBack?: () => void; onRemoved: () => void }) {
+function GroupPane({ id, bots, groups, onBack }: { id: string; bots: Bot[]; groups: GroupSummary[]; onBack?: () => void }) {
 	const { data } = useGroupsData(() => groupsApi.get(id), [id]);
 	if (!data) return <div className="flex-1" />;
-	return <GroupChat detail={data} bots={bots} groups={groups} onBack={onBack} onRemoved={onRemoved} />;
+	return <GroupChat detail={data} bots={bots} groups={groups} onBack={onBack} />;
 }
 
 /** Every bot, shared by all groups: open one to edit it, or make a new one. */
@@ -190,7 +230,7 @@ function BotsDialog({ bots, onClose }: { bots: Bot[]; onClose: () => void }) {
 				{bots.map((b) => (
 					<li key={b.id}>
 						<button type="button" onClick={() => setEditing(b)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-ink-850">
-							<span className="text-lg leading-none">{b.avatar}</span>
+							<BotTile bot={b} size="lg" />
 							<span className="min-w-0 flex-1">
 								<span className="block text-sm text-ink-100">{b.name}</span>
 								<span className="block truncate text-xs text-ink-500">{b.intro}</span>

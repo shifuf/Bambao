@@ -50,7 +50,9 @@ function chatTools(device: AndroidDevice, file: string) {
 	const published: { topic: string; data: unknown; options?: StreamPublishOptions }[] = [];
 	let onWatch: ((topic: string, count: number) => void) | undefined;
 	let onSettled: ((sessionId: string) => void | Promise<void>) | undefined;
+	let guard: ((event: { toolName: string; input: Record<string, unknown> }) => unknown) | undefined;
 	const ctx = {
+		extension(factory: (api: unknown) => void) { factory({ on(_event: string, fn: typeof guard) { guard = fn; } }); },
 		rpc(name: string, run: (params: Record<string, unknown>) => unknown) { routes.set(name, run); },
 		onDispose(fn: () => void | Promise<void>) { cleanup.push(async () => fn()); },
 		onSessionSettled(fn: (sessionId: string) => void | Promise<void>) { onSettled = fn; },
@@ -73,13 +75,26 @@ function chatTools(device: AndroidDevice, file: string) {
 		cwd: tmpdir(), sessionId: "test", hasUI: false,
 		ui: { confirm: async () => false, select: async () => undefined, input: async () => undefined, notify() {} },
 	};
-	return { ctx, tools, routes, context, published, settle: (sessionId: string) => onSettled?.(sessionId), watch(topic: string, count = 1) {
+	return { ctx, tools, routes, context, published, guard: (event: { toolName: string; input: Record<string, unknown> }) => guard?.(event), settle: (sessionId: string) => onSettled?.(sessionId), watch(topic: string, count = 1) {
 		viewers.set(topic, count);
 		onWatch?.(topic, count);
 	} };
 }
 
 describe("local Android device host", () => {
+	it("rejects main-screen commands before calling the native service", async () => {
+		const { device, requests } = await fixture(() => ({ exitCode: 0 }));
+		await expect(device.shell({ command: "am start -n com.android.settings/.Settings", backend: "root" })).rejects.toThrow(/virtual screen/i);
+		expect(requests).toHaveLength(0);
+	});
+	it("blocks direct desktop and shell GUI tools while leaving virtual screen tools available", async () => {
+		const { device, file } = await fixture(() => ({}));
+		const { guard } = chatTools(device, file);
+		expect(guard({ toolName: "bash", input: { command: "su -c 'am start -n com.android.settings/.Settings'" } })).toMatchObject({ block: true });
+		expect(guard({ toolName: "computer_launch", input: { app: "Settings" } })).toMatchObject({ block: true });
+		expect(guard({ toolName: "phone_apps", input: { action: "open", packageName: "com.android.settings" } })).toBeUndefined();
+		expect(guard({ toolName: "bash", input: { command: "pm list packages" } })).toBeUndefined();
+	});
 	it("authenticates JSON requests and preserves nonzero shell exit codes", async () => {
 		const { device, requests } = await fixture(() => ({ stdout: "out", stderr: "failure", exitCode: 7 }));
 		expect(await device.shell({ command: "id", backend: "root", timeoutMs: 1000 })).toMatchObject({ stdout: "out", stderr: "failure", exitCode: 7 });

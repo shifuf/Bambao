@@ -4,6 +4,7 @@ import { isAndroid, isDesktopShell, isTauri, localSupported } from "./backend.ts
 import { usePrefs } from "./prefs.ts";
 import { useStore } from "./store.ts";
 import { isNewer, isPrerelease } from "./version.ts";
+import { ownUpdateManifest, releaseAssetUrl, RELEASES_API } from "./update-source.ts";
 
 export type UpdatePhase = "idle" | "checking" | "uptodate" | "available" | "installing" | "error";
 
@@ -48,9 +49,8 @@ let pending: Update | null = null;
 /** Android: where the new APK is downloaded from (the system installer takes over from there). */
 let apkUrl: string | null = null;
 
-const RELEASES_API = "https://api.github.com/repos/Mouseww/Bambao/releases/latest";
 /** Includes pre-releases, which `/releases/latest` never returns. */
-const RELEASES_LIST_API = "https://api.github.com/repos/Mouseww/Bambao/releases?per_page=20";
+const RELEASES_LIST_API = `${RELEASES_API}?per_page=20`;
 
 interface GhRelease {
 	tag_name?: string;
@@ -62,6 +62,7 @@ interface GhRelease {
 /** The newest published release by version, previews included. Null when GitHub cannot be reached. */
 async function newestRelease(): Promise<GhRelease | null> {
 	const res = await fetch(RELEASES_LIST_API, { headers: { Accept: "application/vnd.github+json" } });
+	if (res.status === 404) return null;
 	if (!res.ok) throw new Error(`GitHub ${res.status}`);
 	const list = ((await res.json()) as GhRelease[]).filter((x) => x.tag_name && !x.draft);
 	return list.reduce<GhRelease | null>((best, x) => (!best || isNewer(x.tag_name!, best.tag_name!) ? x : best), null);
@@ -80,19 +81,28 @@ async function checkAndroid(silent: boolean): Promise<void> {
 		let release: GhRelease | null;
 		if (usePrefs.getState().previewChannel) release = await newestRelease();
 		else {
-			const res = await fetch(RELEASES_API, { headers: { Accept: "application/vnd.github+json" } });
+			const res = await fetch(`${RELEASES_API}/latest`, { headers: { Accept: "application/vnd.github+json" } });
+			if (res.status === 404) {
+				apkUrl = null;
+				useUpdater.setState({ phase: silent ? "idle" : "uptodate" });
+				return;
+			}
 			if (!res.ok) throw new Error(`GitHub ${res.status}`);
 			release = (await res.json()) as GhRelease;
 		}
-		if (!release) throw new Error("no release");
+		if (!release) {
+			apkUrl = null;
+			useUpdater.setState({ phase: silent ? "idle" : "uptodate" });
+			return;
+		}
 		const tag = release.tag_name ?? "";
-		const apk = release.assets?.find((a) => /android.*\.apk$/i.test(a.name));
+		const apk = release.assets?.find((a) => /android.*\.apk$/i.test(a.name) && releaseAssetUrl(a.browser_download_url));
 		if (!tag || !isNewer(tag, __APP_VERSION__) || !apk) {
 			apkUrl = null;
 			useUpdater.setState({ phase: silent ? "idle" : "uptodate" });
 			return;
 		}
-		apkUrl = apk.browser_download_url;
+		apkUrl = releaseAssetUrl(apk.browser_download_url);
 		useUpdater.setState({ phase: "available", version: tag.replace(/^v/, ""), notes: release.body ?? null, dismissed: false, preview: isPrerelease(tag) });
 	} catch (e) {
 		useUpdater.setState(silent ? { phase: "idle" } : { phase: "error", error: errText(e) });
@@ -105,7 +115,7 @@ async function checkAndroid(silent: boolean): Promise<void> {
  */
 async function checkPreview(): Promise<Update | null> {
 	const release = await newestRelease();
-	const manifest = release?.assets?.find((a) => a.name === "latest.json")?.browser_download_url;
+	const manifest = releaseAssetUrl(release?.assets?.find((a) => a.name === "latest.json")?.browser_download_url);
 	if (!manifest) return null;
 	const { invoke } = await import("@tauri-apps/api/core");
 	const { Update } = await import("@tauri-apps/plugin-updater");
@@ -128,6 +138,10 @@ export async function checkForUpdate(silent = false): Promise<void> {
 			useUpdater.setState({ phase: silent ? "idle" : "uptodate" });
 			return;
 		}
+		if (!ownUpdateManifest(update.rawJson)) {
+			await update.close();
+			throw new Error("The update package must come from shifuf/Bambao releases.");
+		}
 		pending = update;
 		useUpdater.setState({ phase: "available", version: update.version, notes: update.body ?? null, dismissed: false, preview: isPrerelease(update.version) });
 	} catch (e) {
@@ -145,10 +159,11 @@ export function showUpdate(): void {
 
 /** Hands the APK link to the system, which downloads it and offers the install; the dialog stays so the user can retry. */
 async function installAndroid(): Promise<void> {
-	if (!apkUrl) return;
+	const url = releaseAssetUrl(apkUrl);
+	if (!url) return;
 	try {
 		const { openUrl } = await import("@tauri-apps/plugin-opener");
-		await openUrl(apkUrl);
+		await openUrl(url);
 	} catch (e) {
 		useUpdater.setState({ phase: "error", error: errText(e), dismissed: false });
 	}

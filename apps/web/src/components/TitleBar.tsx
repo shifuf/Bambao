@@ -8,7 +8,7 @@ import { isDesktopShell, isLoopbackHost, isMac } from "../lib/backend.ts";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { requestReview } from "../lib/sessionChanges.ts";
-import { openFolderInFiles } from "../lib/native.ts";
+import { openFolderInFiles, setNativeConversation } from "../lib/native.ts";
 import { call, NO_SUBAGENTS, openFolderTab, pluginActive, toggleSubagentPanel, toggleWorkbenchKind, toggleWorkbenchPanel, useSessionPick, useStore } from "../lib/store.ts";
 import { TURN_DONE_EVENT } from "../lib/notify.ts";
 import { SpaceSwitcher } from "./SpaceSwitcher.tsx";
@@ -520,6 +520,10 @@ export function TitleBar({ onToggleSidebar, bare, sidebarShown = false }: { onTo
 	// The chat's own name first; the runtime-set window title tracks the latest prompt, so it only fills in when nothing else names the chat. The server's first message beats the loaded page, which may start mid-chat.
 	const chatName = session?.name || summary?.name || localizeError(summary?.firstMessage ?? "").replace(/\s+/g, " ").slice(0, 60) || firstText.trim().replace(/\s+/g, " ").slice(0, 60) || title || t("newChat");
 	const name = onGroups ? t("groups") : chatName;
+	const language = usePrefs((p) => p.lang);
+	useEffect(() => {
+		setNativeConversation(session ? chatName : "", session?.isStreaming ?? false, language);
+	}, [chatName, session?.id, session?.isStreaming, language]);
 
 	let heading: React.ReactNode = null;
 	if (bare) {
@@ -541,9 +545,12 @@ export function TitleBar({ onToggleSidebar, bare, sidebarShown = false }: { onTo
 				)}
 				{!onGroups && session?.isStreaming && <span className="size-2 shrink-0 animate-breathe rounded-full bg-ember-500 shadow-[0_0_0_3px_rgb(var(--glow)/0.15)]" title={t("running")} data-tauri-drag-region />}
 				{/* No 40vw cap on a phone: there the title is the only thing left in this row. */}
-				<span className="max-w-[min(26rem,40vw)] truncate font-semibold text-ink-100 max-sm:max-w-none" title={name} data-tauri-drag-region>
-					{name}
-				</span>
+				{/* The groups page names itself at the top of its own list; saying it again up here only repeats it. */}
+				{!onGroups && (
+					<span className="max-w-[min(26rem,40vw)] truncate font-semibold text-ink-100 max-sm:max-w-none" title={name} data-tauri-drag-region>
+						{name}
+					</span>
+				)}
 				{/* On a phone the branch is picked from the run settings under the composer, like the branch chip below hides. */}
 				{plain && (
 					<span className="contents max-sm:hidden">

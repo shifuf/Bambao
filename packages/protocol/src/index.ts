@@ -278,6 +278,11 @@ export interface AgentPreset {
 	minVersion?: string;
 	/** Shell command that upgrades the CLI, shown in the hint. */
 	updateHint?: string;
+	/**
+	 * Official install command for CLIs not published on npm, per platform (`win`: PowerShell, `unix`: sh). Fixed in the
+	 * preset, never user-supplied: it downloads and runs the vendor's installer.
+	 */
+	script?: { win?: string; unix?: string };
 }
 
 /** Agents every host offers; the user can configure them but not delete them. */
@@ -286,6 +291,7 @@ export const BUILTIN_AGENTS: readonly AgentPreset[] = [
 	{ id: "codex", name: "Codex", kind: "codex", npm: { pkg: "@openai/codex", bin: "codex" } },
 	{ id: "opencode", name: "OpenCode", kind: "opencode", npm: { pkg: "opencode-ai", bin: "opencode" } },
 	{ id: "qwen", name: "Qwen Code", kind: "acp", command: "qwen", args: ["--acp"], npm: { pkg: "@qwen-code/qwen-code", bin: "qwen" }, homepage: "https://github.com/QwenLM/qwen-code" },
+	{ id: "antigravity", name: "Antigravity", kind: "acp", command: "agy", args: ["acp"], minVersion: "1.5.1", updateHint: "agy update", homepage: "https://antigravity.google", script: { win: "irm https://antigravity.google/cli/install.ps1 | iex", unix: "curl -fsSL https://antigravity.google/cli/install.sh | bash" } },
 ];
 
 /**
@@ -295,7 +301,6 @@ export const BUILTIN_AGENTS: readonly AgentPreset[] = [
 export const ACP_PRESETS: readonly AgentPreset[] = [
 	...BUILTIN_AGENTS.filter((a) => a.kind === "acp"),
 	{ id: "goose", name: "Goose", kind: "acp", command: "goose", args: ["acp"], homepage: "https://block.github.io/goose" },
-	{ id: "antigravity", name: "Antigravity", kind: "acp", command: "agy", args: ["acp"], minVersion: "1.5.1", updateHint: "agy update", homepage: "https://antigravity.google" },
 	{ id: "kimi", name: "Kimi CLI", kind: "acp", command: "kimi", args: ["--acp"], homepage: "https://github.com/MoonshotAI/kimi-cli" },
 	{ id: "auggie", name: "Auggie (Augment)", kind: "acp", command: "auggie", args: ["--acp"], npm: { pkg: "@augmentcode/auggie", bin: "auggie" } },
 	{ id: "claude-code-acp", name: "Claude Code (ACP adapter)", kind: "acp", command: "claude-code-acp", args: [], npm: { pkg: "@zed-industries/claude-code-acp", bin: "claude-code-acp" } },
@@ -882,6 +887,22 @@ export interface CenterAnnouncement {
 	body?: string;
 }
 
+/** The signed-in user's invite-for-points state, as the Bambao site reports it. */
+export interface CenterInvite {
+	/** False when the site has switched the campaign off. */
+	enabled: boolean;
+	inviterPoints: number;
+	inviteePoints: number;
+	/** 0 = no cap. */
+	maxPerUser: number;
+	/** Personal sign-up link to share. */
+	link: string;
+	code: string;
+	invited: number;
+	earned: number;
+	recent: { who: string; points: number; at: string }[];
+}
+
 /** One entry of the bell: a public announcement (readable signed out; read state is kept on the device) or a personal message. */
 export interface CenterNotice {
 	id: string;
@@ -1044,6 +1065,33 @@ export interface McpProbeResult {
 	error?: string;
 }
 
+/** One way to run a market server: a remote URL, or a package started through npx / uvx / docker. */
+export interface McpMarketOption {
+	label: string;
+	/** Ready to open in the editor; values the user must supply are left blank. */
+	spec: McpServerSpec;
+	inputs?: { kind: "env" | "header"; key: string; description?: string; required?: boolean; secret?: boolean; placeholder?: string }[];
+}
+
+export interface McpMarketListing {
+	/** Registry name, e.g. `io.github.owner/server`. */
+	name: string;
+	title?: string;
+	description: string;
+	version?: string;
+	/** A valid local server name derived from the registry name. */
+	suggestedName: string;
+	websiteUrl?: string;
+	options: McpMarketOption[];
+	/** Set by the server: a local server already uses the suggested name. */
+	installed?: boolean;
+}
+
+export interface McpMarketPage {
+	items: McpMarketListing[];
+	nextCursor?: string;
+}
+
 export interface SkillInfo {
 	name: string;
 	description: string;
@@ -1059,6 +1107,31 @@ export interface SkillInfo {
 export interface SkillDocument {
 	name: string;
 	content: string;
+}
+
+/** A skill offered by the market: a folder with SKILL.md inside a GitHub repository. */
+export interface SkillListing {
+	/** The configured source, `owner/repo[@ref]`. */
+	source: string;
+	/** Folder inside the repository. */
+	path: string;
+	name: string;
+	description: string;
+	url: string;
+	/** Set by the server: a skill with this name is already in the library. */
+	installed?: boolean;
+}
+
+export interface SkillMarketPage {
+	items: SkillListing[];
+	sources: string[];
+	/** Sources that could not be read, with the reason. */
+	errors: { source: string; message: string }[];
+}
+
+export interface SkillImportResult {
+	installed: string[];
+	skipped: { name: string; reason: string }[];
 }
 
 /** A saved agent mode, owned by the `modes` plugin: a system prompt plus the tools it may use. */
@@ -1751,6 +1824,8 @@ export interface RpcMethods {
 	"center.notifications": { params: Record<string, never>; result: { items: CenterNotice[]; unread: number } };
 	/** Mark personal messages read: the given ids, or all of them. */
 	"center.notificationsRead": { params: { ids?: string[]; all?: boolean }; result: { unread: number } };
+	/** Delete personal messages by id. Announcements are public and are dismissed on the device only. */
+	"center.notificationsDelete": { params: { ids: string[] }; result: { unread: number } };
 	"center.loginStart": { params: Record<string, never>; result: CenterLoginStart };
 	"center.loginPoll": { params: Record<string, never>; result: { state: "pending" | "done" | "expired" | "denied" } };
 	/** Show or hide the default Bambao gateway in the model list. Shown by default, also when signed out. */
@@ -1758,6 +1833,8 @@ export interface RpcMethods {
 	"center.logout": { params: Record<string, never>; result: null };
 	"center.checkin": { params: Record<string, never>; result: { reward: number; streak: number; balance: number } };
 	"center.redeem": { params: { code: string }; result: { points: number; balance: number } };
+	/** The invite link, rules and results. Needs sign-in. */
+	"center.invite": { params: Record<string, never>; result: CenterInvite };
 
 	/** AI vendors that can be signed in to with OAuth (subscription plans), and whether each one is. */
 	"subscription.list": { params: Record<string, never>; result: SubscriptionInfo[] };

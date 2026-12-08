@@ -64,6 +64,7 @@ class DeviceHost private constructor(private val context: Context) {
         "/shell" -> {
             val command = body.getString("command")
             require(command.isNotBlank() && command.length <= 262_144) { "Invalid command" }
+            DeviceShell.requireBackgroundCommand(command)
             val backend = body.optString("backend", "root")
             val arguments = when (backend) {
                 "root" -> listOf("su", "-c", command)

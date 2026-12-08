@@ -229,6 +229,7 @@ Use this skill for requests about the Android phone hosting Bambao in local mode
 
 1. Call \`phone_apps\` with \`action: "list"\` and a \`query\` to find an installed app by label or package name.
 2. Call \`phone_apps\` with \`action: "open"\` and its \`packageName\`. Bambao automatically starts or reuses an independent virtual screen and returns a screenshot.
+All applications, including Settings, Clock, Files and every system app, must use this virtual display. Never launch or control the physical main display through Shell, ADB, \`am start\`, \`monkey\`, \`input\`, scripts or the desktop computer tools. If the virtual display cannot be created or an app cannot run there, report the error and stop that operation.
 3. Use \`phone_display\` with \`action: "frame"\` to see the current screen. Use \`action: "input"\` with the input action and coordinates from that frame. Use \`action: "stop"\` when the user wants to close the virtual screen.
 
 The chat header shows the live virtual screen. The user can expand it, take over touch or text input, and hand it back. While the user controls the display, wait for them to hand it back. Request a fresh \`phone_display\` frame before sending more input. Use the display tools for these interactions so the app can coordinate the handoff.

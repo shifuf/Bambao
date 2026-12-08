@@ -555,6 +555,11 @@ class KeepAliveService : Service() {
   private var lock: PowerManager.WakeLock? = null
   private var wifi: WifiManager.WifiLock? = null
   private val channel = "prometheus_local"
+  private var conversationTitle = ""
+  private var conversationRunning = false
+  private var language = "zh"
+
+  private fun label(zh: String, en: String): String = if (language == "zh") zh else en
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -583,19 +588,26 @@ class KeepAliveService : Service() {
     val open = packageManager.getLaunchIntentForPackage(packageName)?.let { PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE) }
     val on = held()
     return Notification.Builder(this, channel)
-      .setContentTitle("Bambao")
-      .setContentText(if (on) "Wakelock held, keeping connections alive" else "Wakelock released")
+      .setContentTitle(conversationTitle.ifBlank { "Bambao" })
+      .setContentText(if (conversationRunning) label("AI 正在处理此对话", "AI is working on this conversation") else if (conversationTitle.isNotBlank()) label("对话已就绪", "Conversation ready") else label("本地服务运行中", "Local service running"))
+      .setSubText("Bambao")
+      .setOnlyAlertOnce(true)
       .setSmallIcon(applicationInfo.icon)
       .setOngoing(true)
       .setContentIntent(open)
-      .addAction(Notification.Action.Builder(null, if (on) "Release wakelock" else "Acquire wakelock", action(if (on) "RELEASE" else "ACQUIRE", 1)).build())
-      .addAction(Notification.Action.Builder(null, "Exit", action("EXIT", 2)).build())
+      .addAction(Notification.Action.Builder(null, if (on) label("允许休眠", "Allow sleep") else label("保持运行", "Keep running"), action(if (on) "RELEASE" else "ACQUIRE", 1)).build())
+      .addAction(Notification.Action.Builder(null, label("退出", "Exit"), action("EXIT", 2)).build())
       .build()
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (intent?.action == "CONVERSATION") {
+      conversationTitle = intent.getStringExtra("title")?.trim()?.take(200) ?: ""
+      conversationRunning = intent.getBooleanExtra("running", false)
+      language = intent.getStringExtra("language") ?: "zh"
+    }
     getSystemService(NotificationManager::class.java)
-      .createNotificationChannel(NotificationChannel(channel, "Local server", NotificationManager.IMPORTANCE_LOW))
+      .createNotificationChannel(NotificationChannel(channel, label("对话与本地服务", "Conversation and local service"), NotificationManager.IMPORTANCE_LOW))
     when (intent?.action) {
       "ACQUIRE" -> acquire()
       "RELEASE" -> release()
@@ -831,6 +843,17 @@ function openFolderSource(): string {
 /** Methods of the BambaoHost bridge beyond theme(): file download, status bar height, haptics and open-in-Files. */
 function bridgeExtraSource(): string {
 	return openFolderSource() + `
+    @android.webkit.JavascriptInterface
+    fun conversation(title: String, running: Boolean, language: String) {
+      runOnUiThread {
+        if (trustedBambaoPage()) {
+          startService(android.content.Intent(this@MainActivity, KeepAliveService::class.java)
+            .setAction("CONVERSATION").putExtra("title", title.take(200))
+            .putExtra("running", running).putExtra("language", language))
+        }
+      }
+    }
+
     @android.webkit.JavascriptInterface
     fun pickFolder(requestId: String, start: String) {
       runOnUiThread { if (trustedBambaoPage()) storage.pick(requestId, start) }

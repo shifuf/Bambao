@@ -94,7 +94,7 @@ import { UPLOAD_ROOT, pruneUploads, removeSessionUploads, saveAttachments } from
 import { fullResultContent, slimMessage, slimMessages } from "./slim.ts";
 import { PermissionGate } from "./permission-gate.ts";
 import { PermissionStore } from "./permission-store.ts";
-import { AGENT_PACKAGES, agentEntry, agentStatuses, cliVersion, compareVersions, installAgentCli, isManaged, latestVersion, npmAvailable, npmPrefixOf, uninstallAgentCli, withAgentBin } from "./agent/install.ts";
+import { AGENT_PACKAGES, agentEntry, agentStatuses, cliVersion, compareVersions, installAgentCli, installScriptOf, isManaged, latestVersion, npmAvailable, npmPrefixOf, runInstallScript, uninstallAgentCli, withAgentBin } from "./agent/install.ts";
 import { bootstrap, progress, type Runtime } from "./runtime.ts";
 import { AgentStore, Capacity, DEFAULT_LIMITS, type SubagentLimits, LimitsStore, runClaude, runCodex, SubagentRuntime } from "@bambao/subagents";
 import { UIBridge } from "./ui-bridge.ts";
@@ -1578,7 +1578,9 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		"system.openIn": async ({ app, path }) => {
 			// Only folders the user added as workspaces: a client must not be able to launch arbitrary paths.
 			const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p).replace(/[\\/]+$/, "");
-			if (!(await this.workspaces.list()).some((w) => norm(w.path) === norm(path))) throw new AppError("dirNotWorkspace");
+			const rooms = norm(join(this.runtime.dataDir, "plugin-data", "groups", "rooms"));
+			const inRooms = ((at) => at === rooms || at.startsWith(rooms + (process.platform === "win32" ? "\\" : "/")))(norm(resolve(path)));
+			if (!inRooms && !(await this.workspaces.list()).some((w) => norm(w.path) === norm(path))) throw new AppError("dirNotWorkspace");
 			await openInExternalApp(app, path);
 			return { ok: true as const };
 		},
@@ -1767,6 +1769,12 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		},
 		/** Installs (or upgrades to the latest) a third-party CLI into Bambao's own folder; it is used from the next chat on. */
 		"agent.install": async ({ kind, agent }) => {
+			// Agents not on npm (Antigravity) are installed with the vendor's own command, fixed in the preset.
+			if (agent && !AGENT_PACKAGES[agent] && installScriptOf(agent)) {
+				await runInstallScript(agent);
+				for (const key of [...this.externalRuntimes.keys()]) this.retireRuntime(key);
+				return { command: agentPreset(agent)?.command ?? agent };
+			}
 			const id = this.packageAgent(agent ?? kind);
 			try {
 				// A CLI that is already installed with npm is updated where it is, whoever installed it; otherwise it goes
@@ -1932,6 +1940,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		"center.status": ({ refresh }) => this.center.status(refresh === true),
 		"center.notifications": () => this.center.notices(),
 		"center.notificationsRead": ({ ids, all }) => this.center.markNoticesRead(ids, all === true),
+		"center.notificationsDelete": ({ ids }) => this.center.deleteNotices(ids),
 		"center.loginStart": () => this.center.loginStart(),
 		"center.loginPoll": () => this.center.loginPoll(),
 		"center.setGatewayHidden": async ({ hidden }) => {
@@ -1944,6 +1953,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		},
 		"center.checkin": () => this.center.checkin(),
 		"center.redeem": ({ code }) => this.center.redeem(code),
+		"center.invite": () => this.center.invite(),
 
 		"gateway.piList": async () => {
 			const existing = new Set(this.runtime.config.gateways().map((g) => g.id));

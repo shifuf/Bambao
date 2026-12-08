@@ -4,6 +4,7 @@ import { isAbsolute } from "node:path";
 import { Type } from "typebox";
 import type { PluginContext, PluginJsonSchema, PluginToolResult } from "@bambao/plugin-sdk";
 import { AndroidChatDisplay } from "./android-chat-display.ts";
+import { ANDROID_SCREEN_REQUIRED, androidUiCommand } from "./android-screen-policy.ts";
 import type { AuditLog } from "./audit.ts";
 
 export interface AndroidStatus {
@@ -138,6 +139,7 @@ export class AndroidDevice {
 
 	async shell(params: PhoneShell, signal?: AbortSignal): Promise<{ stdout: string; stderr: string; exitCode: number }> {
 		if (typeof params.command !== "string" || !params.command.trim()) throw new Error("A phone shell command is required.");
+		if (androidUiCommand(params.command)) throw new Error(ANDROID_SCREEN_REQUIRED);
 		if (!["root", "adb"].includes(params.backend)) throw new Error("Choose root or adb for the phone shell.");
 		if (signal?.aborted) throw signal.reason;
 		if (params.timeoutMs !== undefined && !Number.isFinite(params.timeoutMs)) throw new Error("Phone shell timeout must be a finite number.");
@@ -213,6 +215,15 @@ export function registerAndroidDevice(
 	},
 ): void {
 	if (!device.available) return;
+	ctx.extension((pi) => {
+		pi.on("tool_call", (event) => {
+			if (event.toolName.startsWith("computer_")) return { block: true, reason: ANDROID_SCREEN_REQUIRED };
+			if (["bash", "powershell", "phone_shell"].includes(event.toolName)) {
+				const command = (event.input as { command?: unknown }).command;
+				if (typeof command === "string" && androidUiCommand(command)) return { block: true, reason: ANDROID_SCREEN_REQUIRED };
+			}
+		});
+	});
 	const lifetime = new AbortController();
 	const chatDisplay = new AndroidChatDisplay(device, ctx.stream, lifetime.signal);
 	ctx.onDispose(async () => {

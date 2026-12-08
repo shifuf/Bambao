@@ -1,9 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { pickNativeFolder } from "../src/lib/native.ts";
+import { pickNativeFolder, setNativeConversation } from "../src/lib/native.ts";
 
 afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
+});
+
+it("sends the current chat title, running state and language to the Android notification", () => {
+	const conversation = vi.fn();
+	vi.stubGlobal("window", { BambaoHost: { conversation } });
+	setNativeConversation("  调试系统时钟  ", true, "zh");
+	expect(conversation).toHaveBeenCalledWith("调试系统时钟", true, "zh");
+	setNativeConversation("新标题", false, "zh");
+	expect(conversation).toHaveBeenLastCalledWith("新标题", false, "zh");
+	vi.stubGlobal("window", {});
+	expect(() => setNativeConversation("无原生桥接", false, "en")).not.toThrow();
 });
 
 describe("Android folder selection", () => {

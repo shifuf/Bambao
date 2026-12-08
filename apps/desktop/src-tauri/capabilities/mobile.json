@@ -10,8 +10,8 @@
     {
       "identifier": "opener:allow-open-url",
       "allow": [
-        { "url": "https://github.com/Mouseww/Bambao/releases/**" },
-        { "url": "https://ghfast.top/https://github.com/Mouseww/**" }
+        { "url": "https://github.com/shifuf/Bambao/releases/**" },
+        { "url": "https://ghfast.top/https://github.com/shifuf/Bambao/releases/**" }
       ]
     }
   ]
