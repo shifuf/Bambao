@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { AppError } from "@bambao/protocol";
 
@@ -59,7 +59,12 @@ export async function cloneRepo(rawUrl: string, parent: string, rawName?: string
 	if (!name) throw new AppError("folderNameEmpty");
 	if (/[\\/]/.test(name) || name === "." || name === ".." || name.startsWith("-")) throw new AppError("folderNameInvalid", { name });
 	const target = join(parent, name);
-	if (existsSync(target)) throw new AppError("folderExists", { name });
+	try {
+		mkdirSync(target);
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "EEXIST") throw new AppError("folderExists", { name });
+		throw err;
+	}
 	try {
 		const r = await runClone(parent, url, name);
 		if (r.code !== 0) {
