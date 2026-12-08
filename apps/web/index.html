@@ -17,6 +17,11 @@
           d.style.cssText = "position:fixed;inset:0;margin:0;padding:24px;overflow:auto;white-space:pre-wrap;background:#1b1b1d;color:#f2c9a0;font:13px/1.5 ui-monospace,Menlo,monospace;z-index:99999";
           d.textContent = ["Bambao failed to start", msg, navigator.userAgent].join(String.fromCharCode(10, 10));
           (document.body || document.documentElement).appendChild(d);
+          var observer = new MutationObserver(function () {
+            var root = document.getElementById("root");
+            if (root && root.childNodes.length) { d.remove(); observer.disconnect(); }
+          });
+          observer.observe(document.documentElement, { childList: true, subtree: true });
         }
         // The stylesheet is wrapped in cascade layers (Safari 15.4+); without them every style is dropped and the UI is unusable.
         window.addEventListener("DOMContentLoaded", function () {
