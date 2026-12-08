@@ -4,7 +4,8 @@ import { createPortal } from "react-dom";
 import type { DirListing } from "@bambao/protocol";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
-import { isLoopbackHost } from "../lib/backend.ts";
+import { isAndroid, isLoopbackHost, isTauri, loadMode } from "../lib/backend.ts";
+import { hasNativeStorageAccess, pickNativeFolder, requestNativeStorageAccess } from "../lib/native.ts";
 import { useStore } from "../lib/store.ts";
 import { Button, Input } from "./ui.tsx";
 
@@ -29,6 +30,7 @@ const M = defineMessages({
 		cancelCreate: "取消创建",
 		system: "系统文件管理器",
 		systemTitle: "用系统自带的文件夹选择框选择",
+		storage: "允许访问手机文件",
 	},
 	en: {
 		title: "Open a project folder",
@@ -50,6 +52,7 @@ const M = defineMessages({
 		cancelCreate: "Cancel",
 		system: "System file manager",
 		systemTitle: "Choose with the operating system's folder dialog",
+		storage: "Allow phone file access",
 	},
 });
 
@@ -70,6 +73,9 @@ export function FolderPicker({ onPick, onClose }: { onPick: (path: string) => vo
 	const [creating, setCreating] = useState(false);
 	const req = useRef(0);
 	const [picking, setPicking] = useState(false);
+	const pickerAbort = useRef<AbortController | null>(null);
+	const localAndroid = isTauri() && isAndroid() && loadMode() !== "remote";
+	const [storageAccess, setStorageAccess] = useState(hasNativeStorageAccess);
 	// The native dialog opens on the machine running the server, so it only helps when that is this machine.
 	const canNative = useStore((s) => (s.client ? isLoopbackHost(s.client.target.httpBase) : false));
 
@@ -79,14 +85,28 @@ export function FolderPicker({ onPick, onClose }: { onPick: (path: string) => vo
 		setPicking(true);
 		setError(null);
 		try {
-			const { path } = await client.rpc("fs.pick", { start: listing?.path, title: t("title") });
+			const controller = new AbortController();
+			pickerAbort.current = controller;
+			const path = localAndroid ? await pickNativeFolder(listing?.path, controller.signal) : (await client.rpc("fs.pick", { start: listing?.path, title: t("title") })).path;
 			if (path) onPick(path);
 		} catch (err) {
-			setError(err instanceof Error ? localizeError(err.message) : t("loadFailed"));
+			if (!(err instanceof Error && err.name === "AbortError")) setError(err instanceof Error ? localizeError(err.message) : t("loadFailed"));
 		} finally {
 			setPicking(false);
 		}
 	};
+
+	useEffect(() => {
+		const refresh = () => setStorageAccess(hasNativeStorageAccess());
+		window.addEventListener("focus", refresh);
+		document.addEventListener("visibilitychange", refresh);
+		return () => {
+			pickerAbort.current?.abort();
+			req.current++;
+			window.removeEventListener("focus", refresh);
+			document.removeEventListener("visibilitychange", refresh);
+		};
+	}, []);
 
 	/** Resolves to false when the server rejected the path, so callers can fall back to home. */
 	const load = async (path?: string): Promise<boolean> => {
@@ -147,7 +167,7 @@ export function FolderPicker({ onPick, onClose }: { onPick: (path: string) => vo
 	};
 
 	return createPortal(
-		<div className="fixed inset-0 z-50 grid place-items-center bg-black/35 backdrop-blur-sm md:p-4" role="dialog" aria-modal onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+		<div className="safe-portal fixed inset-0 z-50 grid place-items-center bg-black/35 backdrop-blur-sm md:p-4" role="dialog" aria-modal onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
 			<div className="flex h-full w-full animate-rise flex-col overflow-hidden border-ink-700 bg-pop sheen md:h-[min(620px,88vh)] md:w-[min(880px,94vw)] md:rounded-2xl md:border">
 				<div className="flex items-start justify-between gap-3 px-4 pt-4 pb-3 md:px-6">
 					<div className="min-w-0">
@@ -191,6 +211,11 @@ export function FolderPicker({ onPick, onClose }: { onPick: (path: string) => vo
 						<Button variant="outline" className="px-2 py-1 text-xs" disabled={picking} title={t("systemTitle")} onClick={() => void pickNative()}>
 							{picking ? <LoaderCircle className="size-3.5 animate-spin" /> : <MonitorUp className="size-3.5" />} {t("system")}
 						</Button>
+					)}
+					{localAndroid && !storageAccess && (
+						<Button variant="outline" className="px-2 py-1 text-xs" onClick={() => {
+							try { requestNativeStorageAccess(); } catch (err) { setError(err instanceof Error ? err.message : t("loadFailed")); }
+						}}>{t("storage")}</Button>
 					)}
 					{loading && <LoaderCircle className="ml-auto size-4 animate-spin text-ink-500" />}
 				</div>
@@ -294,7 +319,7 @@ export function FolderPicker({ onPick, onClose }: { onPick: (path: string) => vo
 					</div>
 				</div>
 
-				<div className="flex flex-wrap items-center gap-2 border-t hairline px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
+				<div className="flex flex-wrap items-center gap-2 border-t hairline px-4 py-3 md:px-6">
 					<span className="min-w-0 flex-1 basis-full truncate font-mono text-xs text-ink-500 md:basis-0" title={listing?.path}>
 						{listing?.path}
 					</span>

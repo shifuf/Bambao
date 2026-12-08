@@ -38,7 +38,7 @@ function AppDialog({ req }: { req: AppDialogRequest }) {
 
 	const Icon = req.danger ? TriangleAlert : CircleHelp;
 	return createPortal(
-		<div className="fixed inset-0 z-[60] grid place-items-center bg-black/35 p-4 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
+		<div className="safe-portal fixed inset-0 z-[60] grid place-items-center bg-black/35 p-4 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
 			<form
 				role="alertdialog"
 				aria-modal

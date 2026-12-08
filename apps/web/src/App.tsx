@@ -267,7 +267,7 @@ function MobileDrawer({ enabled, open, onOpen, onClose, children }: { enabled: b
 	return (
 		<>
 			<div ref={backdropRef} className={clsx("fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] transition-opacity duration-200", !shown && "pointer-events-none")} style={{ opacity: liveStyle ? liveStyle.opacity : shown ? 1 : 0, transition: dragging ? "none" : undefined }} onClick={onClose} aria-hidden />
-			<div ref={panelRef} className={clsx("fixed inset-y-0 left-0 z-50 flex w-[min(20rem,88%)] flex-col sheen transition-transform duration-250 ease-[cubic-bezier(0.2,0.85,0.25,1)]", !shown && "pointer-events-none")} style={{ transform: liveStyle ? liveStyle.transform : shown ? OPEN_TRANSFORM : CLOSED_TRANSFORM, transition: dragging ? "none" : undefined }}>{children}</div>
+			<div ref={panelRef} className={clsx("phone-drawer fixed inset-y-0 left-0 z-50 flex w-[min(20rem,88%)] flex-col sheen transition-transform duration-250 ease-[cubic-bezier(0.2,0.85,0.25,1)]", !shown && "pointer-events-none")} style={{ transform: liveStyle ? liveStyle.transform : shown ? OPEN_TRANSFORM : CLOSED_TRANSFORM, transition: dragging ? "none" : undefined }}>{children}</div>
 		</>
 	);
 }

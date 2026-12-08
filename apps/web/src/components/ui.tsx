@@ -39,7 +39,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
 
 	return (
 		<div className="absolute inset-0 z-30 m-0 flex animate-backdrop items-end justify-center bg-black/35 backdrop-blur-[2px] md:items-center md:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-			<div role="dialog" aria-modal aria-label={title} className="max-h-full w-full max-w-lg max-md:animate-sheet-up md:animate-pop sheen space-y-4 overflow-y-auto rounded-2xl border border-ink-700 bg-pop p-5 max-md:rounded-b-none max-md:rounded-t-[22px] max-md:border-x-0 max-md:border-b-0 max-md:pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+			<div role="dialog" aria-modal aria-label={title} className="max-h-full w-full max-w-lg max-md:animate-sheet-up md:animate-pop sheen space-y-4 overflow-y-auto rounded-2xl border border-ink-700 bg-pop p-5 max-md:rounded-b-none max-md:rounded-t-[22px] max-md:border-x-0 max-md:border-b-0 max-md:pb-[max(1.25rem,var(--content-safe-bottom))]">
 				<i className="mx-auto -mt-2 mb-1 hidden h-1 w-9 rounded-full bg-ink-600 max-md:block" aria-hidden />
 				<div className="flex items-center justify-between gap-3">
 					<h2 className="font-display text-lg font-semibold tracking-tight">{title}</h2>

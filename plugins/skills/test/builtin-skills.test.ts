@@ -3,10 +3,15 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
-import { BUILTIN_SKILLS, installBuiltinSkills } from "../src/builtin-skills.ts";
+import { BUILTIN_SKILLS, installBuiltinSkills, runtimeBuiltinSkills } from "../src/builtin-skills.ts";
 import { checkSkillDocument } from "../src/skill-file.ts";
 
 describe("built-in skills", () => {
+	it("offers the Android phone skill on the local Android host", () => {
+		expect(runtimeBuiltinSkills({}).map((s) => s.name)).not.toContain("android-phone");
+		const skill = runtimeBuiltinSkills({ BAMBAO_ANDROID_HOST_FILE: "/data/device-host.json", BAMBAO_ANDROID_BUILD_HOME: "/data/android-build" }).find((s) => s.name === "android-phone");
+		expect(skill?.files["SKILL.md"]).toMatch(/phone_apps[\s\S]+phone_display[\s\S]+phone_shell[\s\S]+android_apk_build/);
+	});
 	it("render valid SKILL.md that PI accepts without diagnostics", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "prom-skills-"));
 		try {

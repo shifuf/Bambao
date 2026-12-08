@@ -956,7 +956,7 @@ export function Composer({ newChat = false }: { newChat?: boolean }) {
 
 	return (
 		<div
-			className="chat-col relative mx-auto w-full px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-5 md:pb-5"
+			className="chat-col relative mx-auto w-full px-3 pb-[max(0.75rem,var(--content-safe-bottom))] md:px-5 md:pb-5"
 			onDragOver={(e) => {
 				if (![...e.dataTransfer.types].includes("Files")) return;
 				e.preventDefault();

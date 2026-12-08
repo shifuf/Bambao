@@ -3,6 +3,7 @@ import clsx from "clsx";
 import { Code, Ellipsis, Share2, ExternalLink, FolderOpen, FolderTree, FileDiff, GitBranch, List, Globe, MessageCircleQuestion, Minus, PanelLeft, PanelRight, PanelRightClose, PanelRightOpen, Square, SquareTerminal, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BranchPicker } from "./BranchPicker.tsx";
+import { AndroidChatScreen } from "./AndroidChatScreen.tsx";
 import { isDesktopShell, isLoopbackHost, isMac } from "../lib/backend.ts";
 import { localizeError } from "../lib/errors.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
@@ -577,6 +578,7 @@ export function TitleBar({ onToggleSidebar, bare, sidebarShown = false }: { onTo
 				{heading}
 			</div>
 			{!bare && !onGroups && <SessionTools />}
+			{!bare && !onGroups && <AndroidChatScreen />}
 			{desktop && !mac ? <WindowControls /> : <span className="w-2" />}
 		</header>
 	);

@@ -2,6 +2,9 @@ import { join } from "node:path";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { createJsonStore, definePlugin } from "@bambao/plugin-sdk";
 import { AuditLog } from "./audit.ts";
+import { type AndroidAgentSettings, AndroidDevice, type AndroidShellMode, isAndroidShellMode, isApkOutputDir, registerAndroidDevice } from "./android-device.ts";
+import { DEFAULT_ANDROID_APK_OUTPUT } from "./android-build.ts";
+import { registerAndroidBuildTools } from "./android-build-tools.ts";
 import { type ComputerSettings, ComputerService, DEFAULT_SETTINGS } from "./computer.ts";
 import { Decider, type DeciderConfig, describeDecider, parseDeciderConfig } from "./decider.ts";
 import { AdbDriver } from "./driver/adb.ts";
@@ -12,6 +15,9 @@ import { GUIDELINES, registerTools } from "./tools.ts";
 interface Stored {
 	settings: Partial<ComputerSettings>;
 	decider: DeciderConfig;
+	androidAgentTools?: boolean;
+	androidShellBackend?: AndroidShellMode;
+	androidApkOutputDir?: string;
 }
 
 const MASK = "••••••";
@@ -38,6 +44,16 @@ function sanitizeSettings(raw: unknown): Partial<ComputerSettings> {
 	return out;
 }
 
+function normalizeStored(stored: Stored): Stored {
+	return {
+		settings: sanitizeSettings(stored.settings),
+		decider: parseDeciderConfig(stored.decider),
+		androidAgentTools: bool(stored.androidAgentTools),
+		androidShellBackend: isAndroidShellMode(stored.androidShellBackend) ? stored.androidShellBackend : undefined,
+		androidApkOutputDir: isApkOutputDir(stored.androidApkOutputDir) ? stored.androidApkOutputDir.trim() : undefined,
+	};
+}
+
 const maskDecider = (d: DeciderConfig): DeciderConfig => (d.kind === "openai" && d.apiKey ? { ...d, apiKey: MASK } : d);
 
 export default definePlugin({
@@ -50,9 +66,14 @@ export default definePlugin({
 		let stored: Stored = { settings: {}, decider: parseDeciderConfig(ctx.settings.decider) };
 		const fromConfig = sanitizeSettings(ctx.settings);
 		const settings = (): ComputerSettings => ({ ...DEFAULT_SETTINGS, ...fromConfig, ...stored.settings });
+		const androidSettings = (): AndroidAgentSettings => ({
+			agentTools: stored.androidAgentTools !== false,
+			shellBackend: stored.androidShellBackend ?? "auto",
+			apkOutputDir: stored.androidApkOutputDir ?? DEFAULT_ANDROID_APK_OUTPUT,
+		});
 		const deciderConfig = (): DeciderConfig => (stored.decider.kind !== "off" ? stored.decider : parseDeciderConfig(ctx.settings.decider));
 		const ready = store.read().then((s) => {
-			stored = { settings: sanitizeSettings(s.settings), decider: parseDeciderConfig(s.decider) };
+			stored = normalizeStored(s);
 		});
 
 		let driver: Promise<Driver> | undefined;
@@ -84,13 +105,23 @@ export default definePlugin({
 
 		const save = async (fn: (s: Stored) => Stored) => {
 			await ready;
-			const next = await store.update((s) => {
-				const n = fn({ settings: sanitizeSettings(s.settings), decider: parseDeciderConfig(s.decider) });
-				return { settings: sanitizeSettings(n.settings), decider: n.decider };
-			});
-			stored = { settings: sanitizeSettings(next.settings), decider: parseDeciderConfig(next.decider) };
+			stored = await store.update((s) => normalizeStored(fn(normalizeStored(s))));
 			ctx.notifyChanged();
 		};
+
+		registerAndroidDevice(ctx, new AndroidDevice(), {
+			ready,
+			settings: androidSettings,
+			paused: () => svc.paused,
+			setSettings: (patch) => save((s) => ({
+				...s,
+				androidAgentTools: patch.agentTools ?? s.androidAgentTools,
+				androidShellBackend: patch.shellBackend ?? s.androidShellBackend,
+				androidApkOutputDir: patch.apkOutputDir ?? s.androidApkOutputDir,
+			})),
+			audit,
+		});
+		registerAndroidBuildTools(ctx, { ready, outputDir: () => androidSettings().apkOutputDir });
 
 		const status = async () => {
 			await ready;
@@ -126,7 +157,7 @@ export default definePlugin({
 					if (parsed.kind === "openai" && parsed.apiKey === MASK) parsed.apiKey = s.decider.kind === "openai" ? s.decider.apiKey : undefined;
 					nextDecider = parsed;
 				}
-				return { settings: { ...s.settings, ...sanitizeSettings(p.settings) }, decider: nextDecider };
+				return { ...s, settings: { ...s.settings, ...sanitizeSettings(p.settings) }, decider: nextDecider };
 			});
 			return status();
 		});

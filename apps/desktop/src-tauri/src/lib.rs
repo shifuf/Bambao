@@ -382,6 +382,8 @@ fn launch_target(app: &tauri::AppHandle) -> Result<Launch, String> {
         ("TMPDIR", tmp.into()),
         ("BAMBAO_HOME", home_dir.into()),
         ("BAMBAO_CWD", work.clone().into()),
+        ("BAMBAO_ANDROID_HOST_FILE", data.join("no_backup/device-host.json").into()),
+        ("BAMBAO_ANDROID_BUILD_HOME", data.join("no_backup/android-build").into()),
         ("LD_LIBRARY_PATH", runtime.lib_dir.clone().into()),
     ];
     let rt_root = runtimes::root_dir(app)?;

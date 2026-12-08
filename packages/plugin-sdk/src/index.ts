@@ -346,6 +346,8 @@ export interface PluginContext {
 	notifyChanged(): void;
 	/** Live data pushed to watching clients (see PluginStream). */
 	stream: PluginStream;
+	/** Called when a server conversation's run settles or the conversation closes. */
+	onSessionSettled(fn: (sessionId: string) => void | Promise<void>): void;
 	/** Run on host shutdown. */
 	onDispose(fn: () => void | Promise<void>): void;
 }

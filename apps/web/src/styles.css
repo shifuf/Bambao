@@ -124,6 +124,11 @@ html[data-chat-resizing] { cursor: col-resize; user-select: none; }
 
 :root {
 	--safe-top: env(safe-area-inset-top, 0px);
+	--safe-bottom: env(safe-area-inset-bottom, 0px);
+	--safe-left: env(safe-area-inset-left, 0px);
+	--safe-right: env(safe-area-inset-right, 0px);
+	--viewport-safe-bottom: var(--safe-bottom);
+	--content-safe-bottom: var(--viewport-safe-bottom);
 	color-scheme: dark;
 	--glow: 255 90 31;
 	--hair: 255 255 255;
@@ -237,6 +242,12 @@ body { margin: 0; overflow: hidden; overscroll-behavior: none; }
 }
 /* Set by installKeyboardInset while a phone keyboard is open: the app shrinks to the visible part of the page. */
 :root[style*="--app-h"] #root { height: var(--app-h); transform: translateY(var(--app-top, 0px)); }
+/* The keyboard already occupies the bottom system area. */
+:root[data-keyboard] { --viewport-safe-bottom: 0px; }
+#root { box-sizing: border-box; padding-left: var(--safe-left); padding-right: var(--safe-right); padding-bottom: var(--viewport-safe-bottom); --content-safe-bottom: 0px; }
+/* Body portals sit outside #root, so they receive each inset themselves. */
+.safe-portal { box-sizing: border-box; top: var(--safe-top); right: var(--safe-right); bottom: var(--viewport-safe-bottom); left: var(--safe-left); --content-safe-bottom: 0px; }
+.phone-drawer { padding-left: var(--safe-left); padding-bottom: var(--viewport-safe-bottom); }
 
 /* iOS zooms the page when a focused field is under 16px. */
 @media (max-width: 767px) {

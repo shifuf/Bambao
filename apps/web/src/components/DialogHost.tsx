@@ -82,8 +82,8 @@ function PermissionDialog({ sessionId, id, prompt }: { sessionId: string; id: st
 	else heading = t("runTool", { tool: prompt.toolName });
 
 	return (
-		<div className="fixed inset-0 z-40 flex items-end justify-center bg-black/35 backdrop-blur-sm md:items-center md:p-4" role="dialog" aria-modal>
-			<div className="flex max-h-[88dvh] w-full max-w-2xl animate-rise flex-col rounded-2xl border border-ink-700 bg-pop p-5 sheen max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+		<div className="safe-portal fixed inset-0 z-40 flex items-end justify-center bg-black/35 backdrop-blur-sm md:items-center md:p-4" role="dialog" aria-modal>
+			<div className="flex max-h-[88dvh] w-full max-w-2xl animate-rise flex-col rounded-2xl border border-ink-700 bg-pop p-5 sheen max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pb-[max(1.25rem,var(--content-safe-bottom))]">
 				<div className="mb-1 flex items-center justify-between gap-3 text-xs font-semibold tracking-wide text-ember-400">
 					<span>{t("permission")}</span>
 					<span className="min-w-0 truncate text-ink-500 normal-case">{t("fromSession", { name })}</span>

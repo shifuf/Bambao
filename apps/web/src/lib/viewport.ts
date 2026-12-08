@@ -67,6 +67,7 @@ export function installKeyboardInset(): void {
 	const apply = () => {
 		frame = 0;
 		const keyboard = window.innerHeight - vv.height > 100;
+		root.toggleAttribute("data-keyboard", keyboard);
 		if (window.matchMedia(MOBILE).matches && keyboard) {
 			root.style.setProperty("--app-h", `${Math.round(vv.height)}px`);
 			root.style.setProperty("--app-top", `${Math.round(vv.offsetTop)}px`);
@@ -87,23 +88,25 @@ export function installKeyboardInset(): void {
 }
 
 /**
- * Android WebView reports `safe-area-inset-top` as 0 unless there is a cutout, so the status bar covers the top bar.
- * The shell knows the real height (CSS px); publish it as `--safe-top`.
+ * Android WebView can omit CSS system-bar insets. Publish the shell's measured edges in CSS pixels,
+ * including zero values when rotation or the keyboard removes an inset.
  */
 export function installSafeArea(): void {
 	const root = document.documentElement;
 	const apply = () => {
-		let top = 0;
-		try {
-			top = Math.round(window.BambaoHost?.safeTop?.() ?? 0);
-		} catch {
-			top = 0;
+		for (const edge of ["Top", "Bottom", "Left", "Right"] as const) {
+			try {
+				const value = window.BambaoHost?.[`safe${edge}`]?.();
+				if (typeof value === "number" && Number.isFinite(value) && value >= 0) root.style.setProperty(`--safe-${edge.toLowerCase()}`, `${Math.round(value)}px`);
+				else root.style.removeProperty(`--safe-${edge.toLowerCase()}`);
+			} catch {
+				root.style.removeProperty(`--safe-${edge.toLowerCase()}`);
+			}
 		}
-		if (top > 0) root.style.setProperty("--safe-top", `${top}px`);
-		else root.style.removeProperty("--safe-top");
 	};
 	apply();
 	for (const ms of [150, 600, 1500]) setTimeout(apply, ms); // the bridge may be injected after this module loads
 	window.addEventListener("resize", apply);
 	window.addEventListener("orientationchange", apply);
+	window.addEventListener("bambao:insets", apply);
 }

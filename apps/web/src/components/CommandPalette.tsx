@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { AlarmClock, BookOpen, Brain, CornerDownLeft, GitBranch, MessageSquare, Plus, Search, Settings, Workflow } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { isAndroid, isLoopbackHost, isTauri, loadMode } from "../lib/backend.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { openSession, openSettings, pluginActive, type SettingsTab, setView, startNewChat, startPersonalChat, useSpace, useStore } from "../lib/store.ts";
 
@@ -36,6 +37,7 @@ const M = defineMessages({
 		market: "PI 插件市场",
 		plugins: "Bambao 插件",
 		runtimes: "运行环境",
+		android: "手机调试",
 		network: "网络访问",
 		shares: "共享",
 		veil: "隐私面罩",
@@ -75,6 +77,7 @@ const M = defineMessages({
 		market: "PI marketplace",
 		plugins: "Bambao plugins",
 		runtimes: "Runtimes",
+		android: "Phone debugging",
 		network: "Network access",
 		shares: "Sharing",
 		veil: "Privacy veil",
@@ -85,7 +88,7 @@ const M = defineMessages({
 	},
 });
 
-const TABS: SettingsTab[] = ["general", "appearance", "chat", "agents", "gateways", "voice", "channels", "modes", "subagents", "skills", "mcp", "connectors", "ssh", "market", "plugins", "runtimes", "network", "shares", "veil", "platforms", "usage", "logs", "about"];
+const TABS: SettingsTab[] = ["general", "appearance", "chat", "agents", "gateways", "voice", "channels", "modes", "subagents", "skills", "mcp", "connectors", "ssh", "market", "plugins", "runtimes", "android", "network", "shares", "veil", "platforms", "usage", "logs", "about"];
 
 interface Item {
 	id: string;
@@ -110,6 +113,8 @@ export function CommandPalette() {
 	const space = useSpace();
 	const sessions = useStore((s) => s.sessions);
 	const plugins = useStore((s) => s.plugins);
+	const httpBase = useStore((s) => s.client?.target.httpBase);
+	const localAndroid = isTauri() && isAndroid() && loadMode() !== "remote" && !!httpBase && isLoopbackHost(httpBase);
 	const input = useRef<HTMLInputElement>(null);
 
 	useEffect(() => {
@@ -153,13 +158,16 @@ export function CommandPalette() {
 		if (pluginActive(plugins, "automations")) list.push({ id: "automations", group: "actions", label: t("automations"), icon: AlarmClock, run: close(() => setView("automations")) });
 		if (pluginActive(plugins, "flows")) list.push({ id: "flows", group: "actions", label: t("flows"), icon: Workflow, run: close(() => setView("flows")) });
 		if (space === "work" && pluginActive(plugins, "git")) list.push({ id: "git", group: "actions", label: t("git"), icon: GitBranch, run: close(() => setView("git")) });
-		for (const tab of TABS) list.push({ id: `set-${tab}`, group: "settings", label: t(tab), hint: t("settings"), icon: Settings, run: close(() => openSettings(tab)) });
+		for (const tab of TABS) {
+			if (tab === "android" && (!localAndroid || !pluginActive(plugins, "computer-use"))) continue;
+			list.push({ id: `set-${tab}`, group: "settings", label: t(tab), hint: t("settings"), icon: Settings, run: close(() => openSettings(tab)) });
+		}
 		for (const s of sessions) {
 			const label = s.name || s.firstMessage || s.id;
 			list.push({ id: `s-${s.id}`, group: "sessions", label, icon: MessageSquare, run: close(() => void openSession(s.id)) });
 		}
 		return list;
-	}, [t, space, plugins, sessions]);
+	}, [t, space, plugins, sessions, localAndroid]);
 
 	const shown = useMemo(() => {
 		const needle = q.trim().toLowerCase();

@@ -11,12 +11,12 @@ export function SharePanel({ label, onClose, children }: { label: string; onClos
 	}, [onClose]);
 
 	return createPortal(
-		<div className="fixed inset-0 z-50 flex animate-backdrop items-end justify-center bg-black/35 backdrop-blur-sm md:items-center md:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+		<div className="safe-portal fixed inset-0 z-50 flex animate-backdrop items-end justify-center bg-black/35 backdrop-blur-sm md:items-center md:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
 			<div
 				role="dialog"
 				aria-modal
 				aria-label={label}
-				className="flex max-h-[90dvh] w-full animate-pop flex-col overflow-hidden border-ink-700 bg-pop sheen max-md:rounded-t-[22px] max-md:border-t max-md:pb-[env(safe-area-inset-bottom)] md:w-[min(520px,94vw)] md:rounded-2xl md:border"
+				className="flex max-h-[90dvh] w-full animate-pop flex-col overflow-hidden border-ink-700 bg-pop sheen max-md:rounded-t-[22px] max-md:border-t md:w-[min(520px,94vw)] md:rounded-2xl md:border"
 			>
 				<i className="mx-auto mt-2 hidden h-1 w-9 shrink-0 rounded-full bg-ink-600 max-md:block" aria-hidden />
 				{children}

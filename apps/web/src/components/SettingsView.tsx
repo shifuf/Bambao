@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { ArrowUp, BarChart3, ChevronLeft, Blocks, Bug, Boxes, Bot, Info, Cable, Check, FolderOpen, Globe, Laptop, Layers, Mic, Moon, Network, Package, Palette, MessageCircle, MessagesSquare, Plug, Server, Share2, Shield, Sparkles, Sun, SlidersHorizontal, Terminal, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { isAndroid, isDesktopShell, isTauri, loadMode } from "../lib/backend.ts";
+import { isAndroid, isDesktopShell, isLoopbackHost, isTauri, loadMode } from "../lib/backend.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { useRailX } from "../lib/railX.ts";
 import { requestNotifyPermission } from "../lib/notify.ts";
@@ -36,10 +36,12 @@ import { Button, PageHeader, Select } from "./ui.tsx";
 import { UsageView } from "./UsageView.tsx";
 import { ChannelsSettings } from "./ChannelsSettings.tsx";
 import { VoiceSettings } from "./VoiceSettings.tsx";
+import { AndroidDeviceSettings } from "./AndroidDeviceSettings.tsx";
 
 const M = defineMessages({
 	zh: {
 		general: "通用",
+		android: "手机调试",
 		agents: "Agent",
 		account: "Bambao 账号",
 		gateways: "AI 网关",
@@ -176,6 +178,7 @@ const M = defineMessages({
 	},
 	en: {
 		general: "General",
+		android: "Phone debugging",
 		agents: "Agents",
 		account: "Bambao account",
 		gateways: "AI Gateways",
@@ -921,7 +924,7 @@ function ChatSettings() {
  * then statistics. Voice sits beside the gateways because it needs one to transcribe.
  * A tab owned by a switchable plugin only shows while that plugin runs.
  */
-const TAB_GROUPS: { id: SettingsTab; icon: typeof Network; plugin?: string; local?: boolean }[][] = [
+const TAB_GROUPS: { id: SettingsTab; icon: typeof Network; plugin?: string; local?: boolean; android?: boolean }[][] = [
 	[
 		{ id: "general", icon: SlidersHorizontal },
 		{ id: "appearance", icon: Palette },
@@ -944,6 +947,7 @@ const TAB_GROUPS: { id: SettingsTab; icon: typeof Network; plugin?: string; loca
 		{ id: "market", icon: Package },
 		{ id: "plugins", icon: Blocks },
 		{ id: "runtimes", icon: Boxes, local: true },
+		{ id: "android", icon: Bug, plugin: "computer-use", android: true },
 	],
 	[
 		{ id: "network", icon: Globe },
@@ -962,13 +966,18 @@ export function SettingsView() {
 	const t = useT(M);
 	const tab = useStore((s) => s.settingsTab);
 	const plugins = useStore((s) => s.plugins);
+	const httpBase = useStore((s) => s.client?.target.httpBase);
+	const localAndroid = isTauri() && isAndroid() && loadMode() !== "remote" && !!httpBase && isLoopbackHost(httpBase);
 	// Runtimes install into this machine, so the tab exists only where the shell can do that (local mode).
 	const localShell = isTauri() && loadMode() !== "remote";
+	useEffect(() => {
+		if (tab === "android" && (!localAndroid || !pluginActive(plugins, "computer-use"))) openSettings("general");
+	}, [tab, localAndroid, plugins]);
 	useEffect(() => {
 		void initRuntimes();
 	}, []);
 	const GROUP_TITLES = ["groupBase", "groupCaps", "groupExt", "groupNet", "groupOther"] as const;
-	const groups = TAB_GROUPS.map((g, gi) => ({ gi, items: g.filter((x) => (!x.plugin || pluginActive(plugins, x.plugin)) && (!x.local || localShell)) })).filter((g) => g.items.length > 0);
+	const groups = TAB_GROUPS.map((g, gi) => ({ gi, items: g.filter((x) => (!x.plugin || pluginActive(plugins, x.plugin)) && (!x.local || localShell) && (!x.android || localAndroid)) })).filter((g) => g.items.length > 0);
 	const rail = useRef<HTMLElement>(null);
 	useRailX(rail, tab);
 	useEffect(() => {
@@ -1021,6 +1030,7 @@ export function SettingsView() {
 				{tab === "skills" && <SkillsView />}
 				{tab === "market" && <MarketView />}
 				{tab === "voice" && <VoiceSettings />}
+				{tab === "android" && localAndroid && pluginActive(plugins, "computer-use") && <AndroidDeviceSettings />}
 				{tab === "channels" && <ChannelsSettings />}
 				{tab === "network" && <NetworkSettings />}
 				{tab === "shares" && <SharesSettings />}

@@ -700,6 +700,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 			event: (e) => {
 				this.listener.event(id, e.type === "message_start" || e.type === "message_end" ? { ...e, message: slimMessage(e.message) } : e);
 				if (e.type === "agent_settled") {
+					void this.runtime.plugins.sessionSettled(id);
 					this.goals.settled(id, e.aborted);
 					if (this.worktrees.get(id)) void this.worktrees.checkpoint(id).catch(() => {});
 				}
@@ -884,6 +885,7 @@ ${extras.map((p) => `- ${p}`).join("\n")}` }, guidelines: [] } };
 		if (!live) return;
 		live.bridge.cancelAll();
 		if (live.session.isStreaming) await live.session.abort().catch(() => {});
+		await this.runtime.plugins.sessionSettled(sessionId);
 		live.subagents.dispose();
 		this.live.delete(sessionId);
 		await live.session.dispose();

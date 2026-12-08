@@ -17,9 +17,9 @@ const ABI = "arm64-v8a";
 const SKIP = new Set(["ca-certificates", "resolv-conf"]);
 // Termux packages to ship. Executables become lib*.so files in jniLibs, the only place Android lets an app execute from.
 // proot runs the on-demand runtimes (Python, Go, Rust) from an Ubuntu rootfs the app downloads later; see src-tauri/src/runtimes.rs.
-const PACKAGES = ["nodejs-lts", "npm", "git", "bash", "ripgrep", "proot"];
+const PACKAGES = ["nodejs-lts", "npm", "git", "bash", "ripgrep", "proot", "android-tools"];
 // Binaries from those packages exposed on PATH (see EXEC_PREFIX in src-tauri/src/android.rs).
-const BINARIES = ["git", "bash", "rg", "proot"];
+const BINARIES = ["git", "bash", "rg", "proot", "adb"];
 // Tools that run inside the PRoot rootfs: runtime id -> command names. Each becomes a shim that is only put on PATH once that runtime is installed.
 const GUEST_SHIMS: Record<string, Record<string, string>> = {
 	python: { python: "python3", python3: "python3", pip: "pip3", pip3: "pip3" },
@@ -343,6 +343,7 @@ try {
 		"android.permission.ACCESS_WIFI_STATE",
 		"android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
 		"android.permission.MANAGE_EXTERNAL_STORAGE",
+		"android.permission.QUERY_ALL_PACKAGES",
 		// Newer Android gates traffic to other devices on the home network behind a runtime permission (NEARBY_WIFI_DEVICES
 		// on 16, ACCESS_LOCAL_NETWORK after). Without it the local server (node, ssh, git) cannot reach 192.168.x.x hosts,
 		// while loopback and the internet keep working.
@@ -381,51 +382,56 @@ try {
 	mkdirSync(srcDir, { recursive: true });
 	writeFileSync(join(srcDir, "KeepAliveService.kt"), keepAliveService(pkg));
 	writeFileSync(join(srcDir, "BambaoDocumentsProvider.kt"), documentsProvider(pkg));
+	for (const name of ["DeviceHttp", "DeviceShell", "DeviceHost", "DisplayWorker", "BambaoStorage"]) {
+		const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "android", `${name}.kt`), "utf8");
+		writeFileSync(join(srcDir, `${name}.kt`), source.replaceAll("__PACKAGE__", pkg));
+	}
+	writeFileSync(join(androidApp, "proguard-bambao-device.pro"), `-keep class ${pkg}.DisplayWorker {
+    public static void main(java.lang.String[]);
+}
+-keepclassmembers class ${pkg}.MainActivity$* {
+    @android.webkit.JavascriptInterface public <methods>;
+}
+`);
 	const activityPath = join(srcDir, "MainActivity.kt");
 	if (!existsSync(activityPath)) throw new Error(`MainActivity.kt not found at ${activityPath}`);
-	let activity = readFileSync(activityPath, "utf8");
-	// tauri-cli writes platform line endings (CRLF on Windows); the call-site insertions below match on "\n".
-	activity = activity.replace(/\r\n/g, "\n");
-	if (!activity.includes("startBambaoService")) {
-		const helpers = activityHelpersSource();
-		if (/super\.onCreate\(savedInstanceState\)/.test(activity)) {
-			activity = activity.replace(/super\.onCreate\(savedInstanceState\)/, "super.onCreate(savedInstanceState)\n    startBambaoService()");
-			activity = activity.replace(/\n\}\s*$/, () => `\n${helpers}}\n`);
-		} else {
-			activity = activity.replace(
-				/class MainActivity\s*:\s*TauriActivity\(\)(\s*\{\s*\})?/,
-				() => `class MainActivity : TauriActivity() {\n  override fun onCreate(savedInstanceState: android.os.Bundle?) {\n    super.onCreate(savedInstanceState)\n    startBambaoService()\n  }\n${helpers}}`,
-			);
-		}
-		if (!activity.includes("startBambaoService()") || !activity.includes("private fun startBambaoService")) throw new Error("could not patch MainActivity.kt (template changed?)");
-	}
-	// The system bars are a second, independent patch: projects generated before it existed get it too.
-	if (!activity.includes("SystemBarBridge")) {
-		activity = activity.replace(/\n\}\s*$/, () => `\n${systemBarSource()}}\n`);
-		// Start dark, matching the default theme; the page corrects this as soon as the splash script runs.
-		if (/startBambaoService\(\)\n/.test(activity)) activity = activity.replace(/startBambaoService\(\)\n/, "startBambaoService()\n    applySystemBarTheme(true)\n");
-		if (!activity.includes("applySystemBarTheme")) throw new Error("could not patch MainActivity.kt (template changed?)");
-	}
-	// The back gesture is a third one: the page decides what it closes, so it has to be patched in even on projects
-	// that already carry the other two.
-	if (!activity.includes("BambaoBack")) {
-		activity = activity.replace(/\n\}\s*$/, () => `\n${backSource()}}\n`);
-		if (/applySystemBarTheme\(true\)\n/.test(activity)) activity = activity.replace(/applySystemBarTheme\(true\)\n/, "applySystemBarTheme(true)\n    installBackBridge()\n");
-		else if (/startBambaoService\(\)\n/.test(activity)) activity = activity.replace(/startBambaoService\(\)\n/, "startBambaoService()\n    installBackBridge()\n");
-		if (!/\n\s+installBackBridge\(\)\n/.test(activity)) throw new Error("could not patch MainActivity.kt (template changed?)");
-	}
-	// Download, status-bar height and keyboard insets live in the same bridge; older generated projects get them added.
-	if (!activity.includes("fun safeTop")) {
-		activity = activity.replace(/inner class SystemBarBridge \{\n/, () => `inner class SystemBarBridge {\n${bridgeExtraSource()}`);
-		activity = activity.replace(/\n\}\s*$/, () => `\n${insetsSource()}}\n`);
-		activity = activity.replace(/(super\.onWebViewCreate\(webView\)\n)/, () => `$1    installInsets(webView)\n`);
-		if (!activity.includes("fun safeTop") || !activity.includes("installInsets(webView)")) throw new Error("could not patch MainActivity.kt (template changed?)");
-	}
-	// "Open in Files" is a later addition to the bridge: projects that already carry it skip this.
-	if (!activity.includes("fun openFolder")) {
-		activity = activity.replace(/inner class SystemBarBridge \{\n/, () => `inner class SystemBarBridge {\n${openFolderSource()}`);
-		if (!activity.includes("fun openFolder")) throw new Error("could not patch MainActivity.kt (template changed?)");
-	}
+	// MainActivity is generated entirely from tracked helpers. Replacing it makes upgrades to
+	// existing generated projects deterministic, including inset and bridge method changes.
+	const activity = `package ${pkg}
+
+class MainActivity : TauriActivity() {
+  private val storage by lazy { BambaoStorage(this) { script -> if (trustedBambaoPage()) findBambaoWebView(window.decorView)?.evaluateJavascript(script, null) } }
+
+  override fun onCreate(savedInstanceState: android.os.Bundle?) {
+    DeviceHost.start(this)
+    super.onCreate(savedInstanceState)
+    androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+    applySystemBarTheme(true)
+    installBackBridge()
+    startBambaoService()
+  }
+
+  @Suppress("DEPRECATION")
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+    super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode == BambaoStorage.REQUEST) storage.result(resultCode, data)
+  }
+
+  override fun onDestroy() {
+    storage.cancel()
+    super.onDestroy()
+  }
+
+  private fun trustedBambaoPage(): Boolean {
+    val url = findBambaoWebView(window.decorView)?.url ?: return false
+    val uri = android.net.Uri.parse(url)
+    return (uri.scheme == "http" || uri.scheme == "https") && uri.host in listOf("localhost", "127.0.0.1", "tauri.localhost")
+  }
+${activityHelpersSource()}
+${backSource()}
+${systemBarSource()}
+}
+`;
 	writeFileSync(activityPath, activity);
 	console.log("patched MainActivity.kt");
 } finally {
@@ -452,11 +458,15 @@ class BambaoDocumentsProvider : DocumentsProvider() {
 
   private fun base(): File = context!!.dataDir.canonicalFile
 
+  private fun visible(f: File): Boolean {
+    val privateFiles = context!!.noBackupFilesDir.canonicalPath
+    return f.path == base().path || (f.path.startsWith(base().path + "/") && f.path != privateFiles && !f.path.startsWith(privateFiles + "/"))
+  }
+
   private fun fileFor(id: String): File {
     if (id != "root" && !id.startsWith("root/")) throw FileNotFoundException(id)
     val f = File(base(), id.removePrefix("root").trimStart('/')).canonicalFile
-    if (f != base() && !f.path.startsWith(base().path + "/")) throw FileNotFoundException(id)
-    if (!f.exists()) throw FileNotFoundException(id)
+    if (!visible(f) || !f.exists()) throw FileNotFoundException(id)
     return f
   }
 
@@ -500,7 +510,10 @@ class BambaoDocumentsProvider : DocumentsProvider() {
   override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
     val c = MatrixCursor(projection ?: docProjection)
     val kids = fileFor(parentDocumentId).listFiles() ?: emptyArray()
-    for (k in kids.sortedBy { it.name.lowercase() }) addRow(c, k.canonicalFile)
+    for (k in kids.sortedBy { it.name.lowercase() }) {
+      val file = k.canonicalFile
+      if (visible(file)) addRow(c, file)
+    }
     return c
   }
 
@@ -747,6 +760,7 @@ ${bridgeExtraSource()}
   @Suppress("DEPRECATION")
   private fun applySystemBarTheme(dark: Boolean) {
     val w = window
+    val decor = w.decorView
     if (android.os.Build.VERSION.SDK_INT < 35) {
       w.statusBarColor = android.graphics.Color.TRANSPARENT
       w.navigationBarColor = android.graphics.Color.TRANSPARENT
@@ -755,18 +769,17 @@ ${bridgeExtraSource()}
       w.isStatusBarContrastEnforced = false
       w.isNavigationBarContrastEnforced = false
     }
-    if (android.os.Build.VERSION.SDK_INT >= 30) {
-      val controller = w.insetsController ?: return
-      val lightBars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-      // A dark app theme keeps light icons: clear the LIGHT_* appearance bits.
-      controller.setSystemBarsAppearance(if (dark) 0 else lightBars, lightBars)
-    } else {
-      var flags = w.decorView.systemUiVisibility
-      flags = if (dark) flags and android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv() else flags or android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-      w.decorView.systemUiVisibility = flags
-    }
     // Behind the transparent bars: the app's own background, so no white strip appears in dark mode.
     w.setBackgroundDrawableResource(if (dark) android.R.color.black else android.R.color.white)
+    if (android.os.Build.VERSION.SDK_INT >= 30) {
+      val lightBars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+      // A dark app theme keeps light icons: clear the LIGHT_* appearance bits.
+      decor.windowInsetsController?.setSystemBarsAppearance(if (dark) 0 else lightBars, lightBars)
+    } else {
+      var flags = decor.systemUiVisibility
+      flags = if (dark) flags and android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv() else flags or android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+      decor.systemUiVisibility = flags
+    }
   }
 ${insetsSource()}`;
 }
@@ -818,6 +831,28 @@ function openFolderSource(): string {
 /** Methods of the BambaoHost bridge beyond theme(): file download, status bar height, haptics and open-in-Files. */
 function bridgeExtraSource(): string {
 	return openFolderSource() + `
+    @android.webkit.JavascriptInterface
+    fun pickFolder(requestId: String, start: String) {
+      runOnUiThread { if (trustedBambaoPage()) storage.pick(requestId, start) }
+    }
+
+    @android.webkit.JavascriptInterface
+    fun storageAccess(): Boolean = storage.access()
+
+    @android.webkit.JavascriptInterface
+    fun requestStorageAccess() {
+      runOnUiThread { if (trustedBambaoPage()) storage.requestAccess() }
+    }
+
+    @android.webkit.JavascriptInterface
+    fun safeBottom(): Int = cssPx(safeBottomPx)
+
+    @android.webkit.JavascriptInterface
+    fun safeLeft(): Int = cssPx(safeLeftPx)
+
+    @android.webkit.JavascriptInterface
+    fun safeRight(): Int = cssPx(safeRightPx)
+
     /** Saves a one-time download link into the public Downloads folder with the system DownloadManager (the opener plugin refuses loopback URLs). */
     @android.webkit.JavascriptInterface
     fun download(url: String, name: String) {
@@ -866,7 +901,10 @@ function bridgeExtraSource(): string {
 /** Keyboard (IME) and status bar insets: the shell is edge-to-edge, so neither is applied for us. */
 function insetsSource(): string {
 	return `
-  private var statusTopPx = 0
+  @Volatile private var statusTopPx = 0
+  @Volatile private var safeBottomPx = 0
+  @Volatile private var safeLeftPx = 0
+  @Volatile private var safeRightPx = 0
 
   /** Insets and dimension resources are physical pixels; the page lays out in CSS px (= dp). */
   private fun cssPx(devicePx: Int): Int {
@@ -881,14 +919,20 @@ function insetsSource(): string {
 
   private fun installInsets(webView: android.webkit.WebView) {
     androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(webView) { v, insets ->
-      val top = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout()).top
-      statusTopPx = top
+      val safe = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+      statusTopPx = safe.top
+      safeLeftPx = safe.left
+      safeRightPx = safe.right
+      val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
+      safeBottomPx = if (ime > safe.bottom) 0 else safe.bottom
+      val bottom = if (ime > safe.bottom) 0 else cssPx(safe.bottom)
+      val detail = org.json.JSONObject().put("top", cssPx(safe.top)).put("bottom", bottom)
+        .put("left", cssPx(safe.left)).put("right", cssPx(safe.right)).put("keyboard", cssPx(ime))
       v.post {
-        webView.evaluateJavascript("document.documentElement.style.setProperty('--safe-top','" + cssPx(top) + "px')", null)
+        webView.evaluateJavascript("(function(){var i=" + detail + ";for(var k of ['top','bottom','left','right'])document.documentElement.style.setProperty('--safe-'+k,i[k]+'px');window.dispatchEvent(new CustomEvent('bambao:insets',{detail:i}));})()", null)
       }
       // edge-to-edge windows stop resizing for the keyboard from API 30, so shrink the WebView by hand.
       if (android.os.Build.VERSION.SDK_INT >= 30) {
-        val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
         val lp = v.layoutParams
         if (lp is android.view.ViewGroup.MarginLayoutParams) {
           if (lp.bottomMargin != ime) {

@@ -6,7 +6,7 @@ import { createJsonStore, definePlugin } from "@bambao/plugin-sdk";
 import type { SkillDocument, SkillInfo } from "@bambao/protocol";
 import { loadSkillsFromDir, type Skill } from "./loader.ts";
 import { checkSkillDocument, renderSkill, requireSkillName } from "./skill-file.ts";
-import { BUILTIN_SKILLS, installBuiltinSkills } from "./builtin-skills.ts";
+import { installBuiltinSkills, runtimeBuiltinSkills } from "./builtin-skills.ts";
 
 interface State {
 	disabled: string[];
@@ -29,9 +29,10 @@ export default definePlugin({
 		await mkdir(library, { recursive: true });
 		// Shipped skills live apart from the user's library and are rewritten on every start.
 		const builtinDir = join(ctx.dataDir, "builtin");
-		await installBuiltinSkills(builtinDir).catch((err: unknown) => ctx.log.warn(`内置技能写入失败：${err instanceof Error ? err.message : err}`));
-		const builtinNames = new Set(BUILTIN_SKILLS.map((s) => s.name));
-		const builtinMeta = new Map(BUILTIN_SKILLS.map((s) => [s.name, s]));
+		const builtins = runtimeBuiltinSkills();
+		await installBuiltinSkills(builtinDir, builtins).catch((err: unknown) => ctx.log.warn(`内置技能写入失败：${err instanceof Error ? err.message : err}`));
+		const builtinNames = new Set(builtins.map((s) => s.name));
+		const builtinMeta = new Map(builtins.map((s) => [s.name, s]));
 		const state = createJsonStore<State>(join(ctx.dataDir, "state.json"), () => ({ disabled: [] }));
 
 		const ownSkills = (): Skill[] => loadSkillsFromDir({ dir: library }).skills.filter((s) => !builtinNames.has(s.name));
@@ -86,7 +87,7 @@ export default definePlugin({
 		// Only the cards' own text; the SKILL.md bodies stay on disk until the model actually needs one.
 		ctx.rpc("catalog", async (): Promise<SkillCard[]> => {
 			const disabled = new Set((await state.read()).disabled);
-			return BUILTIN_SKILLS.filter((s) => s.offered && s.category && !disabled.has(s.name)).map((s) => ({
+			return builtins.filter((s) => s.offered && s.category && !disabled.has(s.name)).map((s) => ({
 				name: s.name,
 				title: s.title ?? s.name,
 				tagline: s.tagline ?? "",

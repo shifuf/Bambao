@@ -1,4 +1,12 @@
 {
+	"abseil-cpp": {
+		"filename": "pool/main/a/abseil-cpp/abseil-cpp_20260817.0_aarch64.deb",
+		"sha256": "b698963bb7096494ad928ce89cd869a53e6adf0b05f5f407b40fda9c85c6e2b0"
+	},
+	"android-tools": {
+		"filename": "pool/main/a/android-tools/android-tools_37.0.0p1-3_aarch64.deb",
+		"sha256": "534e90d338bd432c06677cb402d0e9ed98a82a74de4bf5f90e643f15d8fc4274"
+	},
 	"attr": {
 		"filename": "pool/main/a/attr/attr_2.6.0_aarch64.deb",
 		"sha256": "50a4d1238564a49985d398061ef61a0020348ddc84bd296e6450c5f0bdca2435"
@@ -6,6 +14,10 @@
 	"bash": {
 		"filename": "pool/main/b/bash/bash_5.3.20_aarch64.deb",
 		"sha256": "26b5b3ab5b0ac0e3b372ac1e7ddd89270519c1eb25b88fe4175485c2de8086b2"
+	},
+	"brotli": {
+		"filename": "pool/main/b/brotli/brotli_1.2.1_aarch64.deb",
+		"sha256": "4fba29438b2b44f8470d52173b4548e938542dc2fc632f8699be5a284cbb9485"
 	},
 	"bzip2": {
 		"filename": "pool/main/b/bzip2/bzip2_1.0.8-8_aarch64.deb",
@@ -16,8 +28,8 @@
 		"sha256": "623d84855e176f3f2a415d24c0e1d2f529356f4b5439bb3313e6d7ff0da4585c"
 	},
 	"ca-certificates": {
-		"filename": "pool/main/c/ca-certificates/ca-certificates_1:2026.11.05_all.deb",
-		"sha256": "4cf292d604e14ed2878847eec2acea7c24ba10f598a5c5cd75dfc5e3750717da"
+		"filename": "pool/main/c/ca-certificates/ca-certificates_1:2026.12.03_all.deb",
+		"sha256": "88f0589eed0543064cf74b3c327e5dfe17a83dd00081e285c778872fddce7540"
 	},
 	"coreutils": {
 		"filename": "pool/main/c/coreutils/coreutils_9.12_aarch64.deb",
@@ -28,8 +40,8 @@
 		"sha256": "e57a9975a828eb48790bec0da950795af165aa714f6a33d266c45a4e2898aa85"
 	},
 	"dash": {
-		"filename": "pool/main/d/dash/dash_0.5.13.5_aarch64.deb",
-		"sha256": "02bb8b06db6616382e0baf9e63f11cb5fe82307dddf3f8880f6b39dbc808adc5"
+		"filename": "pool/main/d/dash/dash_0.5.13.6_aarch64.deb",
+		"sha256": "92c970951a9e9720ad604398a0ee927830885ecfd47f4a77243934e268ce4bf7"
 	},
 	"dialog": {
 		"filename": "pool/main/d/dialog/dialog_1.3-20260721-0_aarch64.deb",
@@ -43,13 +55,17 @@
 		"filename": "pool/main/f/findutils/findutils_4.11.0_aarch64.deb",
 		"sha256": "6922198895b41394aad417b9793c3bc9b336a4d83bae310346fc1a2ca97abbd3"
 	},
+	"fmt": {
+		"filename": "pool/main/f/fmt/fmt_1:12.2.1_aarch64.deb",
+		"sha256": "562111c110ef5b8ebdfd0688c8d63c890aa255e0091567d2fabbe86f49a0b537"
+	},
 	"gawk": {
-		"filename": "pool/main/g/gawk/gawk_5.4.1_aarch64.deb",
-		"sha256": "4f82f448d969e7f874d9d627af063a2da713d4c6540039a402cefbfc4976af1f"
+		"filename": "pool/main/g/gawk/gawk_5.4.2_aarch64.deb",
+		"sha256": "4db0c3143544f8868beee8e32fcda5259684bf67cb3802dd45486c3d2d58e272"
 	},
 	"git": {
-		"filename": "pool/main/g/git/git_2.56.0_aarch64.deb",
-		"sha256": "dcdd22c5fdf7bdb5b825a03a17441d43858ed8515fea57fbb37eb42e733ca82f"
+		"filename": "pool/main/g/git/git_2.56.1-1_aarch64.deb",
+		"sha256": "511a3bc1ea4798601cfe486a72fb92c05b02554a8934d8aac9f541563d3c4f56"
 	},
 	"grep": {
 		"filename": "pool/main/g/grep/grep_3.12-3_aarch64.deb",
@@ -76,8 +92,8 @@
 		"sha256": "0efa8677a0166315ba4e685863712eba0ca0a1732827492f38226e2723730c7a"
 	},
 	"libandroid-selinux": {
-		"filename": "pool/main/liba/libandroid-selinux/libandroid-selinux_14.0.0.11-1_aarch64.deb",
-		"sha256": "00afd8c34087c2864737b51fd9d104dc5e955f6ec3c0f50c0c7ef5b4a56866b9"
+		"filename": "pool/main/liba/libandroid-selinux/libandroid-selinux_14.0.0.11-2_aarch64.deb",
+		"sha256": "bd12262a7adbad8b827a9ac9d43576e9eb5ecf419abb5ba4cc4ba48a20b6b7b7"
 	},
 	"libandroid-shmem": {
 		"filename": "pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb",
@@ -96,36 +112,40 @@
 		"sha256": "53d0b84a7ba7459024257cb94d5b136fe13ef858567f65a8064b35950799f2ca"
 	},
 	"libcap-ng": {
-		"filename": "pool/main/libc/libcap-ng/libcap-ng_2:0.9.6_aarch64.deb",
-		"sha256": "68e8e2a95e5ac061e40717654fe2014042d88bfa2b85455713ed992eb694f89d"
+		"filename": "pool/main/libc/libcap-ng/libcap-ng_2:1.0_aarch64.deb",
+		"sha256": "9441032cee44d798048497c45aa9a9bc0a6225f5d8367b3d5b832d6da341239a"
 	},
 	"libcurl": {
 		"filename": "pool/main/libc/libcurl/libcurl_8.23.0_aarch64.deb",
 		"sha256": "2011bb9709261bb3d5ecaa6672faa333be14cf48ad4af37031e3e365309557ac"
 	},
 	"libexpat": {
-		"filename": "pool/main/libe/libexpat/libexpat_2.10.0_aarch64.deb",
-		"sha256": "0e4411f01f6fb664f3f04f9420289472f9afc30db01ea1c5d1e57fd9fa2354be"
+		"filename": "pool/main/libe/libexpat/libexpat_2.11.0_aarch64.deb",
+		"sha256": "ac744cb7cd047997da4410ca11d356ca9c952aa474b14a0032414d5677e0fbf1"
 	},
 	"libffi": {
-		"filename": "pool/main/libf/libffi/libffi_3.8.0_aarch64.deb",
-		"sha256": "4f255badf74cd31f6a2801c17fa1444199c84c834b517b7c843e2fe9ebe91d77"
+		"filename": "pool/main/libf/libffi/libffi_3.8.3_aarch64.deb",
+		"sha256": "b02d4d1ce52c70c621f2c550d4b79b465b5ab4b89a0f29719657ccef946de73b"
 	},
 	"libgmp": {
 		"filename": "pool/main/libg/libgmp/libgmp_6.3.0-2_aarch64.deb",
 		"sha256": "5a3c1325638946ca212ddcb89bffb2c4459b4c90757d6e69f820e176534037fa"
 	},
 	"libiconv": {
-		"filename": "pool/main/libi/libiconv/libiconv_1.19_aarch64.deb",
-		"sha256": "fe9481b1dc101c6c3552943f25435109fd522aecc615ae49594f9fbee863bb37"
+		"filename": "pool/main/libi/libiconv/libiconv_1.19.1_aarch64.deb",
+		"sha256": "a1c6323eff4f660e16ae6f5832356444b3269c19a4f61146355a49e7c4be5ed1"
 	},
 	"libicu": {
-		"filename": "pool/main/libi/libicu/libicu_78.3_aarch64.deb",
-		"sha256": "f536403f65a08fe0df6e7304184e902d54def77d5c3bd5edfd9109d57601d276"
+		"filename": "pool/main/libi/libicu/libicu_79.1_aarch64.deb",
+		"sha256": "83c980a010e957738e3567127801d66a1b9bd7e404a4fda98788048ee57d606c"
+	},
+	"liblz4": {
+		"filename": "pool/main/libl/liblz4/liblz4_1.11.1_aarch64.deb",
+		"sha256": "314d1a014f74f667122afd5e6b5d7541fbb60fab9e28086382568f8140b523ed"
 	},
 	"liblzma": {
-		"filename": "pool/main/libl/liblzma/liblzma_5.8.4_aarch64.deb",
-		"sha256": "44e95e6e60dddb3705e60a344a4f009a1085a210797342b721eaff41b44033c0"
+		"filename": "pool/main/libl/liblzma/liblzma_5.8.5_aarch64.deb",
+		"sha256": "941f2d822b81dd649ff921d14c024f7823ae55d9ddb085292634a9eb430b0de7"
 	},
 	"libmpfr": {
 		"filename": "pool/main/libm/libmpfr/libmpfr_4.2.2_aarch64.deb",
@@ -143,13 +163,17 @@
 		"filename": "pool/main/libn/libngtcp2/libngtcp2_1.26.0_aarch64.deb",
 		"sha256": "8225ecde58104ef5aa234fa54a1bea5051a8a9ef2937e5ba996b3e8dda68c8eb"
 	},
+	"libprotobuf": {
+		"filename": "pool/main/libp/libprotobuf/libprotobuf_2:36.2-1_aarch64.deb",
+		"sha256": "daa3b9169e094644ba95c35d40a5cc283473144decc7dae8396c49cc51440815"
+	},
 	"libsmartcols": {
 		"filename": "pool/main/libs/libsmartcols/libsmartcols_2.42.4_aarch64.deb",
 		"sha256": "ee0bed102b2262e443d7f54c78f672b8c11cb0f78b982ed093dd92e73a683e84"
 	},
 	"libsqlite": {
-		"filename": "pool/main/libs/libsqlite/libsqlite_3.54.1-1_aarch64.deb",
-		"sha256": "661fb995f7215845007b222a85266ae99d9443e87e0604f8677edfd738e6b81a"
+		"filename": "pool/main/libs/libsqlite/libsqlite_3.54.1-2_aarch64.deb",
+		"sha256": "3f6368dbaa1faf4d6edf2844f6312d5eea25ebf1aea5912bd5cf622f7cb0083c"
 	},
 	"libssh2": {
 		"filename": "pool/main/libs/libssh2/libssh2_1.11.1-2_aarch64.deb",
@@ -164,16 +188,16 @@
 		"sha256": "f44bbfdc3d42ec0217bffa978309390e59cea5a48a9a83226d4a496c42ad0b99"
 	},
 	"nodejs": {
-		"filename": "pool/main/n/nodejs/nodejs_26.13.0_aarch64.deb",
-		"sha256": "1169a96a37be93d7aa7dcd773334ea4c9c0d0bea9fd100925d29ed7e7cc81320"
+		"filename": "pool/main/n/nodejs/nodejs_26.14.0_aarch64.deb",
+		"sha256": "04d8939b6fc4ff3d7c42d46c9700a214813e51e1385451eb2d52725bf269618c"
 	},
 	"nodejs-lts": {
-		"filename": "pool/main/n/nodejs-lts/nodejs-lts_24.22.2_aarch64.deb",
-		"sha256": "150d7dd382e92587808d96813b9538fe5c6c41fa33f1a1033daa4e30c6ff2695"
+		"filename": "pool/main/n/nodejs-lts/nodejs-lts_24.23.0_aarch64.deb",
+		"sha256": "28e23c835d723a70b75cfd3d530b4e4231c0e53c6d2ffa6426f77d0d9cb19b64"
 	},
 	"npm": {
-		"filename": "pool/main/n/npm/npm_12.2.1_all.deb",
-		"sha256": "edb4a1dc3a6967f1e65872c7cb7588bd3672152beab6ae633ba848931371e9e1"
+		"filename": "pool/main/n/npm/npm_12.2.3_all.deb",
+		"sha256": "b867b6d931c1e6e44e3d038332dd85a0cb7b181690bc82b7f63b5f91e2b95e17"
 	},
 	"openssl": {
 		"filename": "pool/main/o/openssl/openssl_1:3.6.5_aarch64.deb",
@@ -188,8 +212,8 @@
 		"sha256": "4dbc101282481bba10499c1f449bcf8d6ae2986872155dc09b643a70326fa1ad"
 	},
 	"proot": {
-		"filename": "pool/main/p/proot/proot_5.1.107.102_aarch64.deb",
-		"sha256": "10a394b585c2fc2b2c8502544f4e5f1be581dc8bfff79e8ba62f16207423e030"
+		"filename": "pool/main/p/proot/proot_5.1.107.104_aarch64.deb",
+		"sha256": "deecd14c8f2e05f2235d9edddc211ba288033091e10dbc06c0619a5af6f064db"
 	},
 	"psmisc": {
 		"filename": "pool/main/p/psmisc/psmisc_23.7-1_aarch64.deb",
@@ -200,8 +224,8 @@
 		"sha256": "616cc73009bc0223f61caed8dd09455714455aa5ea5e180126e2f69c4c775136"
 	},
 	"ripgrep": {
-		"filename": "pool/main/r/ripgrep/ripgrep_15.2.0_aarch64.deb",
-		"sha256": "38e28bc297000517b24702568a483eca7dc3323eb6bdccc9033f031776bdcc6c"
+		"filename": "pool/main/r/ripgrep/ripgrep_16.0.0_aarch64.deb",
+		"sha256": "b24d44fd66baf62aeee78c12fabe9dcac6424add0daa271645312d4276be9f59"
 	},
 	"sed": {
 		"filename": "pool/main/s/sed/sed_4.10_aarch64.deb",
@@ -236,11 +260,15 @@
 		"sha256": "c670b2ef280c2be220c720faff335da2e91de95deddaeffecd482392e4d781a1"
 	},
 	"xz-utils": {
-		"filename": "pool/main/x/xz-utils/xz-utils_5.8.4_aarch64.deb",
-		"sha256": "c26e35d5393d4ad59d7bfbac93570d418996e69bc160458bee0e165844ae56e8"
+		"filename": "pool/main/x/xz-utils/xz-utils_5.8.5_aarch64.deb",
+		"sha256": "a072317e6bfcd3924c4d308c74913fc09662cbdc3c4772fe8aaf2e6b67cfc354"
 	},
 	"zlib": {
-		"filename": "pool/main/z/zlib/zlib_1.3.2_aarch64.deb",
-		"sha256": "75e7d0af17fcc3b40004309fdc00a1ddb9ae08346dce5e269902c34ac3966ac9"
+		"filename": "pool/main/z/zlib/zlib_1.4_aarch64.deb",
+		"sha256": "e3027565ae50bcd8ba5113c988b589754ae192c9cc3e6afbe3e4ed7c06b2598e"
+	},
+	"zstd": {
+		"filename": "pool/main/z/zstd/zstd_1.6.0_aarch64.deb",
+		"sha256": "c487af7d68664585cc5187330acc7a7a054614cb742fcbb1d8a62e214bb3368a"
 	}
 }

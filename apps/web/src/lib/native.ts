@@ -10,6 +10,13 @@ interface AndroidHost {
 	download?: (url: string, name: string) => void;
 	/** Status bar height in CSS px (the WebView reports 0 for safe-area-inset-top without a cutout). */
 	safeTop?: () => number;
+	safeBottom?: () => number;
+	safeLeft?: () => number;
+	safeRight?: () => number;
+	/** Opens ACTION_OPEN_DOCUMENT_TREE and sends bambao:folder-picked with this request id. */
+	pickFolder?: (requestId: string, start: string) => void;
+	storageAccess?: () => boolean;
+	requestStorageAccess?: () => void;
 	/** Plays a short system haptic click without needing VIBRATE permission. */
 	haptic?: (kind: string) => void;
 	/** Opens a folder in the phone's Files app; false when no Files app could show it. */
@@ -37,6 +44,57 @@ export function openFolderInFiles(path: string): boolean {
 	} catch {
 		return false;
 	}
+}
+
+/** Waits for Android's folder chooser. A null path means the user cancelled. */
+export function pickNativeFolder(start?: string, signal?: AbortSignal): Promise<string | null> {
+	return new Promise((resolve, reject) => {
+		const pick = window.BambaoHost?.pickFolder;
+		if (!pick) return reject(new Error("This Android shell does not support the system folder picker. Update Bambao."));
+		if (signal?.aborted) return reject(new DOMException("Folder selection cancelled", "AbortError"));
+		const id = crypto.randomUUID();
+		const cleanup = () => {
+			window.removeEventListener("bambao:folder-picked", result);
+			signal?.removeEventListener("abort", abort);
+			clearTimeout(timer);
+		};
+		const abort = () => {
+			cleanup();
+			reject(new DOMException("Folder selection cancelled", "AbortError"));
+		};
+		const result = (event: Event) => {
+			const detail = (event as CustomEvent<{ id: string; path?: string | null; error?: string }>).detail;
+			if (detail?.id !== id) return;
+			cleanup();
+			if (detail.error) reject(new Error(detail.error));
+			else resolve(detail.path ?? null);
+		};
+		const timer = setTimeout(() => {
+			cleanup();
+			reject(new Error("Folder selection timed out. Try opening the system picker again."));
+		}, 10 * 60_000);
+		window.addEventListener("bambao:folder-picked", result);
+		signal?.addEventListener("abort", abort, { once: true });
+		try {
+			pick.call(window.BambaoHost, id, start ?? "");
+		} catch (error) {
+			cleanup();
+			reject(error);
+		}
+	});
+}
+
+export function hasNativeStorageAccess(): boolean {
+	try {
+		return window.BambaoHost?.storageAccess?.() === true;
+	} catch {
+		return false;
+	}
+}
+
+export function requestNativeStorageAccess(): void {
+	if (!window.BambaoHost?.requestStorageAccess) throw new Error("Storage access settings require a newer Android shell.");
+	window.BambaoHost.requestStorageAccess();
 }
 
 let frameDark: boolean | null = null;

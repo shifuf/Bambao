@@ -51,8 +51,8 @@ export function UpdateDialog({ remote = false }: { remote?: boolean }) {
 	const mb = (n: number) => (n / 1048576).toFixed(1);
 
 	return (
-		<div className="fixed inset-0 z-40 flex items-end justify-center bg-black/35 backdrop-blur-sm md:items-center md:p-4" role="dialog" aria-modal>
-			<div className="max-h-[88dvh] w-full max-w-md animate-rise overflow-y-auto rounded-2xl border border-ink-700 bg-pop p-5 sheen max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+		<div className="safe-portal fixed inset-0 z-40 flex items-end justify-center bg-black/35 backdrop-blur-sm md:items-center md:p-4" role="dialog" aria-modal>
+			<div className="max-h-[88dvh] w-full max-w-md animate-rise overflow-y-auto rounded-2xl border border-ink-700 bg-pop p-5 sheen max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pb-[max(1.25rem,var(--content-safe-bottom))]">
 				<div className="mb-1 text-xs font-semibold tracking-wide text-ember-400">{t("heading")}</div>
 				<h2 className="font-display text-lg font-semibold">
 					{t("title", { v: version ?? "" })}

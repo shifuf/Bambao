@@ -118,6 +118,7 @@ interface Registration {
 	disposers: (() => void | Promise<void>)[];
 	/** `stream.onWatch` listeners. */
 	watchers: ((topic: string, count: number) => void)[];
+	settled: ((sessionId: string) => void | Promise<void>)[];
 	/** PiFacade result for `factories`; lives and dies with this registration, so teardown/reload/install drop it. */
 	captured?: Promise<Captured>;
 }
@@ -496,7 +497,7 @@ export class PluginHost {
 		info.status = "loaded";
 		info.error = undefined;
 		info.panels = [];
-		const reg: Registration = { factories: [], tools: [], providers: [], traffic: [], storeIds: [], rpcKeys: [], routes: [], disposers: [], watchers: [] };
+		const reg: Registration = { factories: [], tools: [], providers: [], traffic: [], storeIds: [], rpcKeys: [], routes: [], disposers: [], watchers: [], settled: [] };
 		entry.reg = reg;
 		try {
 			const plugin = await entry.fetch();
@@ -703,6 +704,16 @@ export class PluginHost {
 		for (const entry of [...this.entries].reverse()) await this.teardown(entry);
 	}
 
+	async sessionSettled(sessionId: string): Promise<void> {
+		await Promise.all(this.entries.flatMap((entry) => entry.reg?.settled.map(async (fn) => {
+			try {
+				await fn(sessionId);
+			} catch (error) {
+				console.error(`[plugin:${entry.info.name}] onSessionSettled`, error);
+			}
+		}) ?? []));
+	}
+
 	// ---------- plugin context ----------
 
 	private context(name: string, entry: Entry, reg: Registration): PluginContext {
@@ -786,6 +797,9 @@ export class PluginHost {
 				onWatch: (fn) => {
 					reg.watchers.push(fn);
 				},
+			},
+			onSessionSettled: (fn) => {
+				reg.settled.push(fn);
 			},
 			onDispose: (fn) => {
 				reg.disposers.push(fn);
