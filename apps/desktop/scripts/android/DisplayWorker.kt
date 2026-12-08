@@ -94,10 +94,10 @@ object DisplayWorker {
                 ?: throw IllegalArgumentException("This app has no launchable activity")
             // A background display does not become the system's top-resumed display. Do not wait
             // for that transition with -W; the next observation waits for a new display frame.
+            frameNotBefore = SystemClock.elapsedRealtimeNanos()
             val result = command(listOf("am", "start", "--display", id.toString(), "--user", "0", "-f", "0x18000000", "-n", component))
             val combined = result.getString("stdout") + result.getString("stderr")
             require(result.getInt("exitCode") == 0 && !combined.contains("Error:", true) && !combined.contains("SecurityException")) { combined }
-            frameNotBefore = SystemClock.elapsedRealtimeNanos()
             result.put("displayId", id)
         }
         "/display/input" -> {
