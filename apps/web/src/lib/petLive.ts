@@ -27,6 +27,7 @@ export interface PetAlert {
 	at: number;
 	key: string;
 	text: string;
+	choices?: { label: string; prompt: string }[];
 }
 export interface PetJob {
 	id: string;
@@ -35,6 +36,7 @@ export interface PetJob {
 	text: string;
 	at: number;
 	sessionId?: string;
+	choices?: string[];
 }
 export interface PetLive {
 	name: string;
@@ -49,6 +51,8 @@ export interface PetLive {
 	action: { id: string; name: string; at: number } | null;
 	device: { cpu: number; memPct: number; at: number } | null;
 	jarvis: boolean;
+	/** How she talks and listens (absent from an older server). */
+	voice?: { tts: "off" | "system" | "api" | "edge"; ttsVoice: string; wake: boolean; wakeWord: string };
 	now: number;
 }
 

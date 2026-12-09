@@ -1,6 +1,6 @@
 [package]
 name = "prometheus-desktop"
-version = "0.43.4-1"
+version = "0.43.8"
 edition = "2021"
 rust-version = "1.77"
 
@@ -19,6 +19,7 @@ getrandom = "0.3"
 base64 = "0.22"
 tar = "0.4"
 flate2 = "1"
+bzip2 = "0.6"
 zip = { version = "4", default-features = false, features = ["deflate"] }
 sha2 = "0.10"
 futures-util = "0.3"

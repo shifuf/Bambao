@@ -6,6 +6,7 @@ import type { ExtensionAPI, InlineExtension, ToolDefinition } from "@earendil-wo
 import type {
 	AgentRunOptions,
 	AgentRunResult,
+	CompleteOptions,
 	OpenSessionOptions,
 	ContextProvider,
 	GatewayTrafficHooks,
@@ -17,6 +18,9 @@ import type {
 	KnowledgeStoreFactory,
 	PluginContext,
 	PluginTool,
+	SessionActivity,
+	SessionSettledInfo,
+	SessionSignal,
 	PluginToolContext,
 	BambaoPlugin,
 	RouteHandler,
@@ -24,7 +28,7 @@ import type {
 	StreamPublishOptions,
 	WorkspaceRef,
 } from "@bambao/plugin-sdk";
-import { AppError, encodeError, type GatewayConfig, type PanelInfo, type PluginFile, type PluginInfo, type PluginInstallResult, type RunAccess } from "@bambao/protocol";
+import { AppError, type ChatMessage, encodeError, type GatewayConfig, type PanelInfo, type PluginFile, type PluginInfo, type PluginInstallResult, type RunAccess } from "@bambao/protocol";
 import { type Captured, type CapturedCommand, captureExtension, type Handler, HOOK_NAMES, type HookName } from "./agent/facade/pi-facade.ts";
 
 export interface PluginRoute {
@@ -118,7 +122,12 @@ interface Registration {
 	disposers: (() => void | Promise<void>)[];
 	/** `stream.onWatch` listeners. */
 	watchers: ((topic: string, count: number) => void)[];
-	settled: ((sessionId: string) => void | Promise<void>)[];
+	sessionSettled: ((sessionId: string) => void | Promise<void>)[];
+	/** `sessions.onSignal` and `sessions.onSettled` listeners. */
+	signals: ((signal: SessionSignal) => void)[];
+	settled: ((info: SessionSettledInfo) => void)[];
+	/** `sessions.onActivity` listeners. */
+	activity: ((activity: SessionActivity) => void)[];
 	/** PiFacade result for `factories`; lives and dies with this registration, so teardown/reload/install drop it. */
 	captured?: Promise<Captured>;
 }
@@ -210,6 +219,12 @@ export class PluginHost {
 	};
 	sessionAccess: (sessionId: string) => RunAccess = () => "readonly";
 	sessionExists: (sessionId: string) => Promise<boolean> = async () => false;
+	/** Wired by the session host: the transcript of an open chat (empty when it is not open). */
+	sessionMessages: (sessionId: string) => ChatMessage[] = () => [];
+	/** Wired by the session host: a tool-less model call (see `PluginContext.complete`). */
+	complete: (options: CompleteOptions) => Promise<string> = async () => {
+		throw new AppError("pluginBackgroundUnsupported");
+	};
 	onChanged: () => void = () => {};
 	/** Wired by the server: pushes a `plugin.notify` frame for one plugin. */
 	notifyPlugin: (plugin: string) => void = () => {};
@@ -497,7 +512,7 @@ export class PluginHost {
 		info.status = "loaded";
 		info.error = undefined;
 		info.panels = [];
-		const reg: Registration = { factories: [], tools: [], providers: [], traffic: [], storeIds: [], rpcKeys: [], routes: [], disposers: [], watchers: [], settled: [] };
+		const reg: Registration = { factories: [], tools: [], providers: [], traffic: [], storeIds: [], rpcKeys: [], routes: [], disposers: [], watchers: [], sessionSettled: [], signals: [], settled: [], activity: [] };
 		entry.reg = reg;
 		try {
 			const plugin = await entry.fetch();
@@ -700,12 +715,51 @@ export class PluginHost {
 		}
 	}
 
+	/** Tells every active plugin what the user did to a chat. A listener that throws never reaches the chat. */
+	emitSignal(signal: SessionSignal): void {
+		for (const entry of this.entries) {
+			for (const fn of entry.reg?.signals ?? []) {
+				try {
+					fn(signal);
+				} catch (err) {
+					console.error(`[plugin:${entry.info.name}] onSignal`, err);
+				}
+			}
+		}
+	}
+
+	/** Tells every active plugin that a chat's agent started a turn or a tool. A listener that throws never reaches the chat. */
+	emitActivity(activity: SessionActivity): void {
+		for (const entry of this.entries) {
+			for (const fn of entry.reg?.activity ?? []) {
+				try {
+					fn(activity);
+				} catch (err) {
+					console.error(`[plugin:${entry.info.name}] onActivity`, err);
+				}
+			}
+		}
+	}
+
+	/** Tells every active plugin that a chat's run settled. */
+	emitSettled(info: SessionSettledInfo): void {
+		for (const entry of this.entries) {
+			for (const fn of entry.reg?.settled ?? []) {
+				try {
+					fn(info);
+				} catch (err) {
+					console.error(`[plugin:${entry.info.name}] onSettled`, err);
+				}
+			}
+		}
+	}
+
 	async dispose(): Promise<void> {
 		for (const entry of [...this.entries].reverse()) await this.teardown(entry);
 	}
 
 	async sessionSettled(sessionId: string): Promise<void> {
-		await Promise.all(this.entries.flatMap((entry) => entry.reg?.settled.map(async (fn) => {
+		await Promise.all(this.entries.flatMap((entry) => entry.reg?.sessionSettled.map(async (fn) => {
 			try {
 				await fn(sessionId);
 			} catch (error) {
@@ -735,6 +789,24 @@ export class PluginHost {
 			openSession: (options) => this.openSession(options),
 			sessionAccess: (id) => this.sessionAccess(id),
 			sessionExists: (id) => this.sessionExists(id),
+			complete: (options) => this.complete(options),
+			sessions: {
+				onActivity: (fn) => {
+					reg.activity.push(fn);
+				},
+				onSignal: (fn) => {
+					reg.signals.push(fn);
+				},
+				onSettled: (fn) => {
+					reg.settled.push(fn);
+				},
+				messages: async (id, options) => {
+					const all = this.sessionMessages(id);
+					const from = Math.max(0, options?.afterIndex ?? 0);
+					const limit = options?.limit === undefined ? all.length : Math.max(0, options.limit);
+					return all.slice(from, from + limit);
+				},
+			},
 			callPlugin: async (plugin, method, params) => {
 				const handler = this.rpcs.get(`${plugin}/${method}`);
 				if (!handler) throw new AppError("pluginMethodNotFound", { plugin, method });
@@ -799,7 +871,7 @@ export class PluginHost {
 				},
 			},
 			onSessionSettled: (fn) => {
-				reg.settled.push(fn);
+				reg.sessionSettled.push(fn);
 			},
 			onDispose: (fn) => {
 				reg.disposers.push(fn);

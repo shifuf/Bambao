@@ -3,6 +3,7 @@ import { LoaderCircle, Mic, Square } from "lucide-react";
 import { defineMessages, useT } from "../lib/i18n.ts";
 import { openSettings, pluginActive, toast, useStore } from "../lib/store.ts";
 import { useVoiceInput, voiceUnsupportedReason } from "../lib/voice.ts";
+import { Coachmark } from "./Coachmark.tsx";
 
 const M = defineMessages({
 	zh: {
@@ -14,6 +15,7 @@ const M = defineMessages({
 		unsupported: "当前环境不支持录音",
 		denied: "无法使用麦克风，请在系统或浏览器设置中允许访问",
 		failed: "语音识别失败，请检查 设置 → 语音 中的网关和模型",
+		browserFailed: "浏览器自带的语音识别用不了，请到 设置 → 语音 改用「网关」引擎",
 		empty: "没有录到声音",
 		tooLong: "已达到单次录音上限，正在识别",
 	},
@@ -26,6 +28,7 @@ const M = defineMessages({
 		unsupported: "Recording isn't supported here",
 		denied: "Can't use the microphone. Allow access in your system or browser settings",
 		failed: "Transcription failed. Check the gateway and model in Settings → Voice",
+		browserFailed: "The built-in browser recogniser isn't available. Switch to the Gateway engine in Settings → Voice",
 		empty: "No sound was recorded",
 		tooLong: "Reached the recording limit, transcribing",
 	},
@@ -37,7 +40,7 @@ const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "
 export function VoiceButton({ onText }: { onText: (text: string, final: boolean) => void }) {
 	const t = useT(M);
 	const enabled = useStore((s) => pluginActive(s.plugins, "voice"));
-	const messages = { denied: t("denied"), failed: t("failed"), empty: t("empty"), tooLong: t("tooLong") };
+	const messages = { denied: t("denied"), failed: t("failed"), empty: t("empty"), tooLong: t("tooLong"), browserFailed: t("browserFailed") };
 	const { phase, seconds, state, start, stop, cancel, refresh } = useVoiceInput(onText, messages);
 	const blocked = voiceUnsupportedReason();
 	if (!enabled) return null;
@@ -72,6 +75,7 @@ export function VoiceButton({ onText }: { onText: (text: string, final: boolean)
 					if (fresh && !fresh.configured) return openSettings("voice");
 					void start();
 				}}
+				data-hint="voice"
 				title={title}
 				aria-label={title}
 				className={clsx(
@@ -82,6 +86,7 @@ export function VoiceButton({ onText }: { onText: (text: string, final: boolean)
 			>
 				{working ? <LoaderCircle className="size-4 animate-spin" /> : recording ? <Square className="size-3.5 fill-current" /> : <Mic className="size-4" />}
 			</button>
+			<Coachmark id="voice" />
 		</span>
 	);
 }

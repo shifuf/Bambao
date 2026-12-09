@@ -40,7 +40,7 @@ describe("pet plugin", () => {
 		const ctx: any = {
 			dataDir, host: "server", cwd: root, settings: {}, log: { info() {}, warn() {}, error() {} },
 			tools: { register: (t: any) => tools.set(t.name, t) },
-			context: { provide() {} }, extension() {}, rpc: (m: string, f: any) => rpcs.set(m, f),
+			context: { provide() {} }, extension() {}, sessions: { onActivity() {}, onSignal() {}, onSettled() {}, messages: async () => [] }, rpc: (m: string, f: any) => rpcs.set(m, f),
 			stream: { publish: (_t: string, d: any) => published.push(d), watchers: () => 0, onWatch() {} },
 			onDispose() {},
 		};
@@ -70,6 +70,11 @@ describe("pet plugin", () => {
 		expect(r.content[0].text).toMatch(/Saved/);
 		const secret = await tools.get("pet_remember").execute("5", { text: "我的密码是 hunter2", layer: "identity", source: "stated" });
 		expect(secret.content[0].text).toMatch(/Not saved/);
+		// 常驻观察: its own model, its own (hidden) folder, and device_observe refuses outside a pass
+		expect(rpcs.get("settings.set")!({ observeModel: "prov/model/x" }).observeModel).toBe("prov/model/x");
+		expect(String(rpcs.get("observe.root")!({}).root)).toContain("observe");
+		const peek = await tools.get("device_observe").execute("6", {}, undefined, undefined, tctx);
+		expect(peek.content[0].text).toMatch(/只能在|只支持 Windows/);
 		expect(published.length).toBeGreaterThan(0);
 	});
 });
