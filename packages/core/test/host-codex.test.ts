@@ -8,11 +8,13 @@ import { BambaoHost } from "../src/host.ts";
 import { FakeResponsesLlm } from "./support/fake-llm.ts";
 
 const AGENT_DIR_ENV = "PI_CODING_AGENT_DIR";
+const ORIGINATOR_ENV = "CODEX_INTERNAL_ORIGINATOR_OVERRIDE";
 const llm = new FakeResponsesLlm();
 let root: string;
 let cwd: string;
 let host: BambaoHost;
 let previous: string | undefined;
+let previousOriginator: string | undefined;
 let events: { sessionId: string; event: SessionEvent }[] = [];
 let available = false;
 
@@ -31,7 +33,9 @@ beforeAll(async () => {
 	cwd = join(root, "work");
 	await mkdir(cwd);
 	previous = process.env[AGENT_DIR_ENV];
+	previousOriginator = process.env[ORIGINATOR_ENV];
 	process.env[AGENT_DIR_ENV] = join(root, "agent");
+	process.env[ORIGINATOR_ENV] = "Codex Desktop";
 	host = await BambaoHost.create({
 		dataDir: join(root, "data"),
 		cwd,
@@ -56,6 +60,8 @@ afterAll(async () => {
 	await llm.stop();
 	if (previous === undefined) delete process.env[AGENT_DIR_ENV];
 	else process.env[AGENT_DIR_ENV] = previous;
+	if (previousOriginator === undefined) delete process.env[ORIGINATOR_ENV];
+	else process.env[ORIGINATOR_ENV] = previousOriginator;
 	if (root) await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
@@ -70,6 +76,8 @@ describe("Codex through the host", { timeout: 180_000 }, () => {
 		llm.enqueue({ blocks: [{ type: "text", text: "first answer" }] });
 		await host.call("chat.prompt", { sessionId: snap.id, text: "remember the number 42" });
 		await settled(snap.id);
+		expect(llm.requests.at(-1)!.headers.originator).toBe("bambao");
+		expect(llm.requests.at(-1)!.headers["user-agent"]).toMatch(/^codex bambao\//);
 		let list = await host.call("session.list", {});
 		expect(list.find((s) => s.id === snap.id)).toMatchObject({ name: "codex one", runtime: "codex" });
 

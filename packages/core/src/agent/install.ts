@@ -21,6 +21,12 @@ export const AGENT_SCRIPTS: Readonly<Record<string, { win?: string; unix?: strin
 	[...BUILTIN_AGENTS, ...ACP_PRESETS].flatMap((a) => (a.script && !a.npm ? [[a.id, a.script] as const] : [])),
 );
 
+/** APK-owned launchers run Linux CLIs through PRoot, outside Android's app-data execution restriction. */
+function androidAgents(): { rootfs: string; tools: string } | undefined {
+	const { BAMBAO_PROOT, BAMBAO_ROOTFS, BAMBAO_TOOLS_BIN } = process.env;
+	return BAMBAO_PROOT && BAMBAO_ROOTFS && BAMBAO_TOOLS_BIN ? { rootfs: BAMBAO_ROOTFS, tools: BAMBAO_TOOLS_BIN } : undefined;
+}
+
 /** The install command for this platform, if the agent has one. */
 export function installScriptOf(agent: string): string | undefined {
 	const s = AGENT_SCRIPTS[agent];
@@ -52,6 +58,8 @@ function packageOf(agent: string): { pkg: string; bin: string } {
 
 /** Where the CLIs installed from Bambao live: `<prefix>/bin` on Unix, the prefix itself on Windows (npm's doing). */
 export function agentInstallPrefix(dataDir: string): string {
+	const android = androidAgents();
+	if (android) return join(android.rootfs, "opt", "agents");
 	return join(dataDir, "agents");
 }
 /**
@@ -59,6 +67,8 @@ export function agentInstallPrefix(dataDir: string): string {
  * but directly in the prefix on Windows, so both are searched and every caller uses this list.
  */
 export function agentBinDirs(dataDir: string): string[] {
+	const android = androidAgents();
+	if (android) return [android.tools];
 	const prefix = agentInstallPrefix(dataDir);
 	return process.platform === "win32" ? [prefix, join(prefix, "bin")] : [join(prefix, "bin"), prefix];
 }
@@ -141,6 +151,11 @@ export async function npmAvailable(): Promise<{ ok: true; version: string } | { 
 export function installedCli(dataDir: string, agent: string): string | undefined {
 	const pkg = AGENT_PACKAGES[agent];
 	if (!pkg) return undefined;
+	const android = androidAgents();
+	if (android) {
+		const launcher = join(android.tools, pkg.bin);
+		return existsSync(join(agentInstallPrefix(dataDir), "bin", pkg.bin)) && existsSync(launcher) ? launcher : undefined;
+	}
 	const names = process.platform === "win32" ? [`${pkg.bin}.exe`, `${pkg.bin}.cmd`] : [pkg.bin];
 	for (const dir of agentBinDirs(dataDir)) {
 		for (const name of names) {
@@ -157,6 +172,29 @@ export function installedCli(dataDir: string, agent: string): string | undefined
  */
 export async function installAgentCli(dataDir: string, agent: string, prefix?: string): Promise<{ command: string; output: string }> {
 	const pkg = packageOf(agent);
+	const android = androidAgents();
+	if (android) {
+		if (!existsSync(join(android.rootfs, "opt/node/bin/node"))) throw new Error("请先安装 Node.js 的 Linux 运行环境");
+		const launcher = join(android.tools, "agentrun");
+		// Linux npm selects Linux ARM64 native dependencies and executes lifecycle scripts inside PRoot.
+		const args = ["--npm", "install", "--global", "--prefix", "/opt/agents", "--no-fund", "--no-audit", "--loglevel=error", `${pkg.pkg}@latest`];
+		const order = process.env.npm_config_registry || process.env.NPM_CONFIG_REGISTRY
+			? [undefined] : (await reachable(NPM_REGISTRIES[0]!)) ? NPM_REGISTRIES : [...NPM_REGISTRIES].reverse();
+		let output = "";
+		for (const [index, registry] of order.entries()) {
+			try {
+				output = await runFile(launcher, registry ? [...args, "--registry", registry, ...FAST_FAIL] : args, 15 * 60_000);
+				break;
+			} catch (err) {
+				if (index === order.length - 1) throw err;
+			}
+		}
+		const command = installedCli(dataDir, agent);
+		if (!command) throw new Error(`安装完成，但没有找到 ${pkg.bin} 的本机启动器`);
+		await runFile(command, ["--version"], 60_000);
+		versionCache.delete(command);
+		return { command, output };
+	}
 	const npm = await npmAvailable();
 	if (!npm.ok) throw new Error(`找不到 npm：${npm.reason}`);
 	const target = prefix ?? agentInstallPrefix(dataDir);
@@ -167,9 +205,23 @@ export async function installAgentCli(dataDir: string, agent: string, prefix?: s
 	return { command, output };
 }
 
+function runFile(file: string, args: string[], timeout: number): Promise<string> {
+	return new Promise((resolve, reject) => {
+		execFile(file, args, { timeout, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+			if (err) reject(new Error(`智能体启动或安装失败：${String(stderr || stdout || err.message).trim().split(/\r?\n/).slice(-8).join("\n")}`));
+			else resolve(String(stdout));
+		});
+	});
+}
+
 /** Removes a runtime's CLI installed by Bambao; the folder goes away with it. */
 export async function uninstallAgentCli(dataDir: string, agent: string): Promise<void> {
 	const pkg = packageOf(agent);
+	if (androidAgents()) {
+		await rm(join(agentInstallPrefix(dataDir), "lib/node_modules", ...pkg.pkg.split("/")), { recursive: true, force: true });
+		await rm(join(agentInstallPrefix(dataDir), "bin", pkg.bin), { force: true });
+		return;
+	}
 	await rm(join(agentInstallPrefix(dataDir), "node_modules", ...pkg.pkg.split("/")), { recursive: true, force: true });
 	// npm's shims are named after the package's bin, and Windows keeps three per command.
 	for (const dir of agentBinDirs(dataDir)) {
@@ -196,7 +248,10 @@ export function installedVersion(dataDir: string, agent: string): string | undef
 	const pkg = AGENT_PACKAGES[agent];
 	if (!pkg || !installedCli(dataDir, agent)) return undefined;
 	try {
-		const json = JSON.parse(readFileSync(join(agentInstallPrefix(dataDir), "node_modules", ...pkg.pkg.split("/"), "package.json"), "utf8"));
+		const prefix = agentInstallPrefix(dataDir);
+		const direct = join(prefix, "node_modules", ...pkg.pkg.split("/"), "package.json");
+		const file = existsSync(direct) ? direct : join(prefix, "lib/node_modules", ...pkg.pkg.split("/"), "package.json");
+		const json = JSON.parse(readFileSync(file, "utf8"));
 		return typeof json.version === "string" ? json.version : undefined;
 	} catch {
 		return undefined;
@@ -208,6 +263,7 @@ export function installedVersion(dataDir: string, agent: string): string | undef
  * entry is returned as such; runtimes run it with this Node). Undefined when there is no such copy.
  */
 export function installedEntry(dataDir: string, agent: string): string | undefined {
+	if (androidAgents()) return installedCli(dataDir, agent);
 	const pkg = AGENT_PACKAGES[agent];
 	if (!pkg || !installedCli(dataDir, agent)) return undefined;
 	const found = resolveExecutable(pkg.bin, { PATH: agentBinDirs(dataDir).join(delimiter), PATHEXT: process.env.PATHEXT });
@@ -263,6 +319,7 @@ export function latestVersion(agent: string, refresh = false): Promise<string> {
  * no difference who installed it. Unwrapped like `installedEntry` (a `.js` entry is run with this Node).
  */
 export function agentEntry(dataDir: string, agent: string, env: Record<string, string | undefined> = process.env): string | undefined {
+	if (androidAgents()) return installedCli(dataDir, agent);
 	const pkg = AGENT_PACKAGES[agent];
 	if (!pkg) return undefined;
 	const withBin = withAgentBin(dataDir, env);
@@ -279,6 +336,8 @@ export function agentEntry(dataDir: string, agent: string, env: Record<string, s
 export function npmPrefixOf(agent: string, entry: string): string | undefined {
 	const pkg = AGENT_PACKAGES[agent];
 	if (!pkg) return undefined;
+	const android = androidAgents();
+	if (android && entry === join(android.tools, pkg.bin)) return join(android.rootfs, "opt/agents");
 	let real: string;
 	try {
 		real = realpathSync(entry);
@@ -294,6 +353,8 @@ export function npmPrefixOf(agent: string, entry: string): string | undefined {
 
 /** Whether a CLI file sits in the folder one-click installs go to. */
 export function isManaged(dataDir: string, entry: string): boolean {
+	const android = androidAgents();
+	if (android && Object.values(AGENT_PACKAGES).some((pkg) => entry === join(android.tools, pkg.bin))) return true;
 	const root = agentInstallPrefix(dataDir).toLowerCase().replace(/\\/g, "/");
 	return entry.toLowerCase().replace(/\\/g, "/").startsWith(`${root}/`);
 }

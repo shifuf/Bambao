@@ -118,9 +118,7 @@ class DeviceHost private constructor(private val context: Context) {
         val server = ProcessBuilder(adb.path, "-P", ADB_PORT.toString(), "nodaemon", "server")
             .redirectErrorStream(true).apply { environment().putAll(this@DeviceHost.environment) }.start()
         Thread({
-            server.inputStream.bufferedReader().useLines { lines ->
-                lines.forEach { line -> synchronized(log) { if (log.length < 4096) log.append(line.take(4096 - log.length)).append('\n') } }
-            }
+            readProcessLog(server.inputStream, log, 4096)
         }, "bambao-adb-log").apply { isDaemon = true; start() }
         val deadline = android.os.SystemClock.elapsedRealtime() + 5000
         while (server.isAlive && android.os.SystemClock.elapsedRealtime() < deadline) {
@@ -190,7 +188,7 @@ class DeviceHost private constructor(private val context: Context) {
             catch (error: Exception) { failures.add(error.message ?: "Cannot run su"); continue }
             displayWorker = DisplayProcess(process, displayPort, displayToken)
             Thread({
-                process.inputStream.bufferedReader().useLines { lines -> lines.forEach { line -> synchronized(displayLog) { if (displayLog.length < 16_384) displayLog.append(line).append('\n') } } }
+                readProcessLog(process.inputStream, displayLog, 16_384)
             }, "bambao-display-log").apply { isDaemon = true; start() }
             val deadline = android.os.SystemClock.elapsedRealtime() + 12_000
             while (process.isAlive && android.os.SystemClock.elapsedRealtime() < deadline) {

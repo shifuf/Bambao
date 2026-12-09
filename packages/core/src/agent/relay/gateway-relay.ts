@@ -62,6 +62,7 @@ interface Grant {
 	token: Buffer;
 	gateway: () => GatewayConfig | undefined;
 	gatewayId: string;
+	userAgentProduct?: string;
 }
 
 export class GatewayRelay {
@@ -98,12 +99,13 @@ export class GatewayRelay {
 
 	/**
 	 * Lets a session talk to a gateway through the relay. `gateway` is read per request, so edits to the
-	 * gateway (rotated key, new base URL) apply to running sessions.
+	 * gateway (rotated key, new base URL) apply to running sessions. `userAgentProduct` identifies the
+	 * runtime alongside the original client User-Agent.
 	 */
-	grant(sessionId: string, gatewayId: string, gateway: () => GatewayConfig | undefined): RelayGrant {
+	grant(sessionId: string, gatewayId: string, gateway: () => GatewayConfig | undefined, userAgentProduct?: string): RelayGrant {
 		if (!this.server) throw new Error("GatewayRelay is not started");
 		const token = `pmt_${randomBytes(24).toString("base64url")}`;
-		this.grants.set(token, { sessionId, token: Buffer.from(token), gateway, gatewayId });
+		this.grants.set(token, { sessionId, token: Buffer.from(token), gateway, gatewayId, userAgentProduct });
 		return {
 			sessionId,
 			baseUrl: `http://127.0.0.1:${this.port}`,
@@ -169,6 +171,7 @@ export class GatewayRelay {
 			if (value === undefined || HOP_BY_HOP.has(lower) || CLIENT_AUTH.has(lower)) continue;
 			headers[name] = value;
 		}
+		if (grant.userAgentProduct) headers["user-agent"] = [grant.userAgentProduct, req.headers["user-agent"]].filter(Boolean).join(" ");
 		Object.assign(headers, gatewayAuth(gateway));
 		headers.host = target.host;
 		if (body.length > 0) headers["content-length"] = String(body.length);

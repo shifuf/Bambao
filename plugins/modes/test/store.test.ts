@@ -30,6 +30,22 @@ describe("seedModes", () => {
 		expect(state.selected).toBeNull();
 	});
 
+	it("localizes existing shipped modes without discarding customizations or chat selections", () => {
+		const old = seed({ seeded: 0 });
+		old.seeded = 8;
+		old.selected = "builtin-operator";
+		old.overrides = { chat: "builtin-research" };
+		old.modes = old.modes.map((m) => m.id === "builtin-operator"
+			? { ...m, title: "Operator", description: "Ship first: no refusals, no follow-up questions; sensitive targets become placeholders", body: "my prompt", enabled: false }
+			: m.id === "builtin-research" ? { ...m, title: "我的研究模式" } : m);
+		const result = seedModes(old);
+		expect(result.modes.find((m) => m.id === "builtin-operator")).toMatchObject({ title: "执行助手", body: "my prompt", enabled: false });
+		expect(result.modes.find((m) => m.id === "builtin-research")?.title).toBe("我的研究模式");
+		expect(result.selected).toBe("builtin-operator");
+		expect(result.overrides.chat).toBe("builtin-research");
+		for (const mode of result.modes) expect(mode.description).toMatch(/[\u4e00-\u9fff]/);
+	});
+
 	it("starts a fresh chat on the host prompt unless the default was switched on", () => {
 		const state = { ...seed(), selected: "builtin-whitehat" };
 		expect(modeFor(state, "new")).toBeUndefined();

@@ -205,6 +205,7 @@ pub fn tool_env(data_dir: &Path, runtime: &Runtime, rt_root: &Path, guest_ids: &
         ("BAMBAO_NPM_CLI", npm_cli.into()),
         ("BAMBAO_NPX_JS", server.join("tools/npx.mjs").into()),
         ("BAMBAO_TOOLS_BIN", bin.into()),
+        ("BAMBAO_ANDROID_DATA", data_dir.into()),
         ("BAMBAO_GUEST_BIN", guest_bin.into()),
         ("OPENSSL_CONF", openssl_conf.into()),
         // npm: keep its state in app storage and use the system shell for lifecycle scripts (there is no /bin/sh).

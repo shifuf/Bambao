@@ -3,7 +3,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { AGENT_PACKAGES, agentEntry, isManaged, npmPrefixOf, agentBinDir, agentBinDirs, agentInstallPrefix, agentStatuses, compareVersions, installedCli, installedEntry, installedVersion, npmAvailable, parseVersion, withAgentBin } from "../src/agent/install.ts";
 
 const roots: string[] = [];
@@ -17,6 +17,42 @@ afterAll(() => {
 });
 
 const cliName = (agent: string) => (process.platform === "win32" ? `${AGENT_PACKAGES[agent]!.bin}.cmd` : AGENT_PACKAGES[agent]!.bin);
+
+describe("Android agent installs", () => {
+	afterEach(() => vi.unstubAllEnvs());
+	it("only exposes an APK dispatcher when the Linux CLI actually exists", () => {
+		const data = dataDir();
+		const rootfs = join(data, "rootfs");
+		const tools = join(data, "tools");
+		vi.stubEnv("BAMBAO_ROOTFS", rootfs);
+		vi.stubEnv("BAMBAO_TOOLS_BIN", tools);
+		vi.stubEnv("BAMBAO_PROOT", join(tools, "proot"));
+		mkdirSync(tools, { recursive: true });
+		writeFileSync(join(tools, "codex"), "dispatcher");
+		expect(agentEntry(data, "codex", { ...process.env, PATH: tools })).toBeUndefined();
+		mkdirSync(join(rootfs, "opt/agents/bin"), { recursive: true });
+		writeFileSync(join(rootfs, "opt/agents/bin/codex"), "linux CLI");
+		expect(installedCli(data, "codex")).toBe(join(tools, "codex"));
+		expect(agentEntry(data, "codex", { ...process.env, PATH: tools })).toBe(join(tools, "codex"));
+		expect(isManaged(data, join(tools, "codex"))).toBe(true);
+	});
+	it("reads the version from the Linux npm prefix", () => {
+		const data = dataDir();
+		vi.stubEnv("BAMBAO_ROOTFS", join(data, "rootfs"));
+		vi.stubEnv("BAMBAO_TOOLS_BIN", join(data, "tools"));
+		vi.stubEnv("BAMBAO_PROOT", join(data, "tools/proot"));
+		const prefix = join(data, "rootfs/opt/agents");
+		mkdirSync(join(prefix, "bin"), { recursive: true });
+		mkdirSync(join(data, "tools"));
+		writeFileSync(join(prefix, "bin/codex"), "CLI");
+		writeFileSync(join(data, "tools/codex"), "dispatcher");
+		const pkg = join(prefix, "lib/node_modules/@openai/codex");
+		mkdirSync(pkg, { recursive: true });
+		writeFileSync(join(pkg, "package.json"), JSON.stringify({ version: "0.140.0" }));
+		expect(installedVersion(data, "codex")).toBe("0.140.0");
+		expect(npmPrefixOf("codex", join(data, "tools/codex"))).toBe(prefix);
+	});
+});
 
 describe("agent CLI installs", () => {
 	it("installs into the server's own folder, beside the data, not into the user's global npm root", () => {

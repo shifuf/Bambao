@@ -10,6 +10,7 @@ import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdt
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ACP_PRESETS, BUILTIN_AGENTS } from "../../../packages/protocol/src/index.ts";
 
 const REPO = "https://packages.termux.dev/apt/termux-main";
 const ABI = "arm64-v8a";
@@ -226,6 +227,10 @@ try {
 	// npm's own npx cannot start packages here (their bins say `#!/usr/bin/env node`, and there is no /usr/bin/env), so use ours.
 	copyFileSync(join(dirname(fileURLToPath(import.meta.url)), "android/npx.mjs"), join(bundle, "tools/npx.mjs"));
 	writeFileSync(join(jniDir, "libexec_npx.so"), shim('exec "$BAMBAO_NODE" "$BAMBAO_NPX_JS" "$@"'), { mode: 0o755 });
+	// Each command must retain its own argv[0] while resolving to an APK-owned executable.
+	const agentrun = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "android/agentrun.sh"), "utf8");
+	const agentBins = new Set(["agentrun", ...[...BUILTIN_AGENTS, ...ACP_PRESETS].flatMap((a) => a.npm ? [a.npm.bin] : [])]);
+	for (const name of agentBins) writeFileSync(join(jniDir, `libexec_${name}.so`), agentrun, { mode: 0o755 });
 
 	// Shims for the on-demand runtimes. `guestrun` starts a command inside the PRoot rootfs; keep its environment in sync with
 	// GUEST_PATH in src-tauri/src/android.rs. Like npm above, these are scripts in the library directory, the only place they can run from.
@@ -382,7 +387,7 @@ try {
 	mkdirSync(srcDir, { recursive: true });
 	writeFileSync(join(srcDir, "KeepAliveService.kt"), keepAliveService(pkg));
 	writeFileSync(join(srcDir, "BambaoDocumentsProvider.kt"), documentsProvider(pkg));
-	for (const name of ["DeviceHttp", "DeviceShell", "DeviceHost", "DisplayWorker", "BambaoStorage"]) {
+	for (const name of ["DeviceHttp", "DeviceShell", "DeviceHost", "DisplayWorker", "BambaoStorage", "ProcessLog"]) {
 		const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "android", `${name}.kt`), "utf8");
 		writeFileSync(join(srcDir, `${name}.kt`), source.replaceAll("__PACKAGE__", pkg));
 	}

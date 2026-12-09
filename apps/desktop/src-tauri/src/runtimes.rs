@@ -336,7 +336,7 @@ fn set_mode(path: &Path, mode: u32, dir: bool) {
 #[cfg(not(unix))]
 fn set_mode(_: &Path, _: u32, _: bool) {}
 
-/// Removes a directory tree, including read-only files (Windows refuses otherwise).
+/// Removes a directory tree, including locked directories left by guest package installers.
 fn remove_tree(p: &Path) -> std::io::Result<()> {
     if !p.exists() {
         return Ok(());
@@ -344,24 +344,31 @@ fn remove_tree(p: &Path) -> std::io::Result<()> {
     match fs::remove_dir_all(p) {
         Ok(()) => Ok(()),
         Err(_) => {
-            fn unlock(p: &Path) {
-                if let Ok(rd) = fs::read_dir(p) {
-                    for e in rd.flatten() {
-                        let path = e.path();
-                        if let Ok(m) = fs::symlink_metadata(&path) {
-                            let mut perm = m.permissions();
-                            #[allow(clippy::permissions_set_readonly_false)]
-                            perm.set_readonly(false);
-                            let _ = fs::set_permissions(&path, perm);
-                            if m.is_dir() {
-                                unlock(&path);
-                            }
-                        }
+            fn unlock(p: &Path) -> std::io::Result<()> {
+                let metadata = fs::symlink_metadata(p)?;
+                // Rootfs links can point outside the installation. Never chmod their targets.
+                if metadata.file_type().is_symlink() {
+                    return Ok(());
+                }
+                let mut permissions = metadata.permissions();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let owner = if metadata.is_dir() { 0o700 } else { 0o200 };
+                    permissions.set_mode(permissions.mode() | owner);
+                }
+                #[cfg(not(unix))]
+                permissions.set_readonly(false);
+                fs::set_permissions(p, permissions)?;
+                if metadata.is_dir() {
+                    for entry in fs::read_dir(p)? {
+                        unlock(&entry?.path())?;
                     }
                 }
+                Ok(())
             }
-            unlock(p);
-            fs::remove_dir_all(p)
+            unlock(p).and_then(|()| fs::remove_dir_all(p))
+                .map_err(|e| std::io::Error::new(e.kind(), format!("{}：{e}", p.display())))
         }
     }
 }
@@ -2086,5 +2093,47 @@ AAAA
         remove_tree(&dir).unwrap();
         assert!(!dir.exists());
         remove_tree(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remove_tree_unlocks_the_root_and_unsearchable_directories() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("rm-locked");
+        let nested = dir.join("nested");
+        fs::create_dir(&nested).unwrap();
+        fs::write(nested.join("file"), "x").unwrap();
+        fs::set_permissions(&nested, fs::Permissions::from_mode(0o000)).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+        let result = remove_tree(&dir);
+        if result.is_err() {
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::set_permissions(&nested, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        result.unwrap();
+        assert!(!dir.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remove_tree_does_not_change_symlink_targets() {
+        use std::os::unix::{fs::symlink, fs::PermissionsExt};
+        let dir = scratch("rm-link");
+        let outside = scratch("rm-link-target");
+        fs::write(outside.join("kept"), "x").unwrap();
+        fs::set_permissions(&outside, fs::Permissions::from_mode(0o500)).unwrap();
+        symlink(&outside, dir.join("link")).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+        let result = remove_tree(&dir);
+        let mode = fs::metadata(&outside).unwrap().permissions().mode() & 0o777;
+        fs::set_permissions(&outside, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::remove_dir_all(&outside).unwrap();
+        if result.is_err() {
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        result.unwrap();
+        assert_eq!(mode, 0o500);
     }
 }

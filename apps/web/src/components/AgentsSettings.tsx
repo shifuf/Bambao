@@ -285,8 +285,8 @@ export function AgentsSettings() {
 	const update = async (a: AgentProfile, latest: string) => {
 		setBusyId(a.id);
 		try {
-			await call((c) => c.rpc("agent.install", { kind: a.kind, agent: a.id }));
-			toast(t("updateDone", { name: a.name, v: latest }), "info");
+			const result = await call((c) => c.rpc("agent.install", { kind: a.kind, agent: a.id }));
+			if (result) toast(t("updateDone", { name: a.name, v: latest }), "info");
 		} catch (e) {
 			toast(e instanceof Error ? e.message : String(e), "error");
 		} finally {
@@ -302,8 +302,8 @@ export function AgentsSettings() {
 	const install = async (a: AgentProfile) => {
 		setBusyId(a.id);
 		try {
-			await call((c) => c.rpc("agent.install", { kind: a.kind, agent: a.id }));
-			toast(t("installDone", { name: a.name }), "info");
+			const result = await call((c) => c.rpc("agent.install", { kind: a.kind, agent: a.id }));
+			if (result) toast(t("installDone", { name: a.name }), "info");
 		} catch (e) {
 			toast(e instanceof Error ? e.message : String(e), "error");
 		} finally {

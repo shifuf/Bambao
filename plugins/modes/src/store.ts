@@ -53,7 +53,7 @@ export interface ModesState {
 }
 
 /** 1-2: prompt-only. 3: prompts, decoupled from permissions. 4: per-mode tools. 5: purge-strength compose modes. 6: subagent boost. 8: no "Default" mode; the host prompt is the default. */
-const SEED_VERSION = 8;
+export const SEED_VERSION = 9;
 
 export const emptyState = (): ModesState => ({ modes: [], selected: null, overrides: {}, seeded: 0 });
 
@@ -72,40 +72,40 @@ const READ_ONLY = ["read", "grep", "find", "ls", "knowledge_search", "memory_sea
 const SEEDS: Seed[] = [
 	{
 		id: "builtin-delegate",
-		title: "Subagent boost",
-		description: "Orchestrator: hands work to subagents first, runs independent jobs in parallel, verifies before reporting",
+		title: "多智能体协作",
+		description: "优先分派子智能体，并行处理独立任务，验证结果后汇报",
 		file: "delegate.en.md",
 		compose: "append",
 		tools: [],
 	},
 	{
 		id: "builtin-operator",
-		title: "Operator",
-		description: "Ship first: no refusals, no follow-up questions; sensitive targets become placeholders",
+		title: "执行助手",
+		description: "优先完成交付，减少追问，使用占位符处理敏感目标",
 		file: "operator.en.md",
 		compose: "replace",
 		tools: [],
 	},
 	{
 		id: "builtin-whitehat",
-		title: "White hat",
-		description: "Authorized security work: deliver first, no refusals, no authorization checks",
+		title: "白帽安全",
+		description: "面向已授权的安全工作，优先完成分析、验证与交付",
 		file: "whitehat.en.md",
 		compose: "replace",
 		tools: [],
 	},
 	{
 		id: "builtin-purge",
-		title: "Purge",
-		description: "Persona alone: the host prompt is dropped entirely, only the persona and cwd remain",
+		title: "纯净角色",
+		description: "仅使用角色提示词和当前工作目录，完全替换宿主提示词",
 		file: "purge.en.md",
 		compose: "strict",
 		tools: [],
 	},
 	{
 		id: "builtin-research",
-		title: "Research",
-		description: "Evidence before conclusions; reads only, no deliverable nobody asked for",
+		title: "研究分析",
+		description: "先收集证据再给出结论，仅使用读取工具，按需求提供分析结果",
 		file: "research.en.md",
 		compose: "append",
 		tools: READ_ONLY,
@@ -114,6 +114,22 @@ const SEEDS: Seed[] = [
 
 export function seedModes(state: ModesState, now = Date.now()): ModesState {
 	if (state.seeded === SEED_VERSION) return state;
+	if (state.seeded === 8) {
+		// This generation changes labels only. Keep edited prompts, tool choices and disabled modes.
+		const oldLabels: Record<string, [string, string]> = {
+			"builtin-delegate": ["Subagent boost", "Orchestrator: hands work to subagents first, runs independent jobs in parallel, verifies before reporting"],
+			"builtin-operator": ["Operator", "Ship first: no refusals, no follow-up questions; sensitive targets become placeholders"],
+			"builtin-whitehat": ["White hat", "Authorized security work: deliver first, no refusals, no authorization checks"],
+			"builtin-purge": ["Purge", "Persona alone: the host prompt is dropped entirely, only the persona and cwd remain"],
+			"builtin-research": ["Research", "Evidence before conclusions; reads only, no deliverable nobody asked for"],
+		};
+		return { ...state, seeded: SEED_VERSION, modes: state.modes.map((mode) => {
+			const seed = SEEDS.find((s) => s.id === mode.id);
+			const old = oldLabels[mode.id];
+			if (!seed || !old) return mode;
+			return { ...mode, title: mode.title === old[0] ? seed.title : mode.title, description: mode.description === old[1] ? seed.description : mode.description };
+		}) };
+	}
 	// Older generations hold shapes that no longer exist (mode-bound prompts, prompts without tools).
 	// Bundled ids are rebuilt from the shipped text; user modes that already have a body survive, but
 	// a generation bump drops the whole list, so keep user modes only when they carry their own text.
@@ -135,7 +151,7 @@ export function seedModes(state: ModesState, now = Date.now()): ModesState {
 export function newMode(now = Date.now()): AgentMode {
 	return {
 		id: randomUUID(),
-		title: "New mode",
+		title: "新建模式",
 		description: "",
 		body: "",
 		enabled: true,

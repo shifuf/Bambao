@@ -36,7 +36,10 @@ describe("on-demand PI agent", () => {
 	it("is a desktop runtime that pulls in Node.js first", () => {
 		expect(pi?.desktopOnly).toBe(true);
 		expect(pi?.requires).toEqual(["node"]);
-		expect(manifest.runtimes.some((r) => r.id === "node" && r.desktopOnly)).toBe(true);
+		const node = manifest.runtimes.find((r) => r.id === "node");
+		expect(node?.desktopOnly).not.toBe(true);
+		expect(node?.targets["linux-aarch64"]).toBeDefined();
+		expect(node?.requires).toContain("rootfs");
 	});
 
 	it("installs the same version range the workspace builds against", () => {

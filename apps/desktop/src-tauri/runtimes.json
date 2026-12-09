@@ -3,7 +3,7 @@
     {
       "id": "rootfs",
       "name": "Linux 基础系统",
-      "description": "Android 上运行 Python / Go / Rust 所需的 Ubuntu 用户空间（通过 PRoot 运行）。",
+      "description": "Android 上运行智能体客户端及 Python / Node.js / Go / Rust 所需的 Ubuntu 用户空间（通过 PRoot 运行）。",
       "version": "24.04.5",
       "hidden": true,
       "targets": {
@@ -22,9 +22,9 @@
     {
       "id": "node",
       "name": "Node.js",
-      "description": "Bambao 后端的运行环境（官方 Node.js 22，含 npm 与 npx）。安装包本身不再自带，首次使用时在这里安装；也可以使用系统里已有的 Node ≥ 22.19。",
+      "description": "官方 Node.js 22，含 npm 与 npx。桌面端用于启动本机服务；安卓端用于在本机 Linux 环境中运行 Codex、Claude Code 等智能体客户端。",
       "version": "22.23.4",
-      "desktopOnly": true,
+      "requires": ["rootfs"],
       "probe": [
         "node"
       ],
@@ -77,6 +77,7 @@
             "https://cdn.npmmirror.com/binaries/node/v22.23.4/node-v22.23.4-linux-arm64.tar.gz"
           ],
           "sha256": "f7a1e486dbc8b286847815b477d4fb5e9fb963ed4489c3e1588853d685f589f9",
+          "guestApt": ["git", "ripgrep"],
           "sizeMb": 35,
           "format": "tar.gz",
           "strip": 1,

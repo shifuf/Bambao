@@ -69,6 +69,9 @@ const M = defineMessages({
 		pkgInstall: "安装",
 		pkgRemove: "卸载",
 		pkgUpdate: "更新",
+		agentUnavailable: "智能体不可用",
+		agentInstallUnavailable: "安装后智能体仍不可用，请查看运行环境和安装日志",
+		agentInstallShared: "请由共享会话的拥有者在其设备上安装此智能体",
 	},
 	en: {
 		worktreeMerged: "Changes merged into the project folder",
@@ -87,6 +90,9 @@ const M = defineMessages({
 		pkgInstall: "Install",
 		pkgRemove: "Remove",
 		pkgUpdate: "Update",
+		agentUnavailable: "Agent unavailable",
+		agentInstallUnavailable: "The installed agent could not start. Check its runtime and installation logs",
+		agentInstallShared: "Ask the shared conversation's owner to install this agent on their device",
 	},
 });
 
@@ -451,7 +457,7 @@ function reduce(session: ActiveSession, e: SessionEvent): ActiveSession {
 			return { ...session, tools: { ...session.tools, [e.toolCallId]: { ...run, partial: e.partialResult } } };
 		}
 		case "tool_execution_end": {
-			noteToolResult(e.toolName, e.result);
+			noteToolResult(e.toolName, e.result, session.id);
 			const run = session.tools[e.toolCallId] ?? { toolCallId: e.toolCallId, toolName: e.toolName, args: undefined, status: "running" as const };
 			return {
 				...session,
@@ -976,6 +982,28 @@ export async function refreshGateways(): Promise<void> {
 /** The agent id a session carries: only custom agents need one, the built-ins are identified by their kind. */
 function customAgent(info: Pick<RuntimeInfo, "id" | "kind">): string | undefined {
 	return info.id === info.kind ? undefined : info.id;
+}
+
+/** Selecting an installable agent prepares it before changing the chat or draft. */
+export async function selectRuntime(info: RuntimeInfo, mode: "draft" | "session"): Promise<void> {
+	const client = get().client;
+	if (!client) return;
+	const sessionId = get().session?.id;
+	let ready = info;
+	if (!info.health.available) {
+		if (!info.health.installable) throw new Error(info.health.reason || tr(M, "agentUnavailable"));
+		if (mode === "session" && sessionId && client.clientFor(sessionId) !== client) throw new Error(tr(M, "agentInstallShared"));
+		await client.rpc("agent.install", { kind: info.kind, agent: info.id });
+		const runtimes = await client.rpc("runtime.list", {});
+		if (get().client !== client) return;
+		set({ runtimes });
+		const installed = runtimes.find((agent) => agent.id === info.id);
+		if (!installed?.health.available) throw new Error(installed?.health.reason || tr(M, "agentInstallUnavailable"));
+		ready = installed;
+	}
+	if (get().client !== client || get().session?.id !== sessionId) return;
+	if (mode === "draft") await setDraftAgent(ready);
+	else await switchRuntime(ready);
 }
 
 /** Continue the open conversation with another agent: the conversation moves to another runtime in the same folder and the old session is deleted. The current model is kept when the new agent can use it. */

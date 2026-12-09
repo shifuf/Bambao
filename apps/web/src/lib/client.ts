@@ -240,6 +240,11 @@ export class BambaoClient {
 		const owner = this.clientFor(sessionOf(params));
 		if (owner !== this) return owner.rpc(method, params);
 		await this.ready();
+		if (method === "agent.install" && this.target.label === "local") {
+			const { prepareAgentRuntime } = await import("./runtimes.ts");
+			await prepareAgentRuntime();
+			await this.ready();
+		}
 		const id = `r${++this.seq}`;
 		return new Promise<RpcResult<M>>((resolve, reject) => {
 			this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });

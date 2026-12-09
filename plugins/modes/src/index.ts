@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { definePlugin } from "@bambao/plugin-sdk";
 import type { AgentMode, LastCut, ModesState } from "./store.ts";
-import { bodyOf, composeSystemPrompt, makeStore, modeFor, newMode, planTools, sanitizeMode, seedModes } from "./store.ts";
+import { bodyOf, composeSystemPrompt, makeStore, modeFor, newMode, planTools, sanitizeMode, seedModes, SEED_VERSION } from "./store.ts";
 import { knownTools } from "./tools.ts";
 
 type Params = Record<string, unknown>;
@@ -126,7 +126,7 @@ export default definePlugin({
 			const seed: AgentMode = from
 				? {
 						...draft,
-						title: `${from.title} (copy)`,
+						title: `${from.title}（副本）`,
 						description: from.description,
 						compose: from.compose,
 						tools: [...from.tools],
@@ -221,8 +221,6 @@ function pick(state: ModesState, id: string): AgentMode {
 	if (!mode) throw new Error("模式不存在");
 	return mode;
 }
-
-const SEED_VERSION = 8;
 
 /** Shipped file per seeded id, so `reset` can restore the bundled text. */
 const SEED_FILES: Record<string, string> = {

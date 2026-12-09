@@ -1,9 +1,9 @@
 import clsx from "clsx";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, LoaderCircle } from "lucide-react";
+import { useLayoutEffect, useState } from "react";
 import type { RuntimeInfo, RuntimeKind } from "@bambao/protocol";
-import { isAndroid } from "../lib/backend.ts";
 import { defineMessages, useT } from "../lib/i18n.ts";
-import { openSettings, setDraftAgent, switchRuntime, useStore } from "../lib/store.ts";
+import { openSettings, selectRuntime, toast, useStore } from "../lib/store.ts";
 import { useSharedGrant } from "../lib/remotes.ts";
 import { runtimeLocked } from "../lib/share.ts";
 import { AgentIcon, agentIcon } from "./AgentIcon.tsx";
@@ -17,7 +17,8 @@ const M = defineMessages({
 		busy: "回复结束后才能切换",
 		builtin: "内置，使用「网关」里配置的模型",
 		unavailable: "不可用",
-		needServer: "Android 本机模式下需连接服务器",
+		install: "自动安装并使用",
+		installing: "正在准备环境并安装…",
 		manage: "管理 Agent…",
 	},
 	en: {
@@ -27,7 +28,8 @@ const M = defineMessages({
 		busy: "Wait for the reply to finish",
 		builtin: "Built in; uses the models set up under Gateways",
 		unavailable: "Unavailable",
-		needServer: "Needs a server in Android local mode",
+		install: "Install automatically and use",
+		installing: "Preparing environment and installing…",
 		manage: "Manage agents…",
 	},
 });
@@ -88,22 +90,43 @@ export function RuntimeMenu({ mode, footer = false }: { mode: "draft" | "session
 	const agents = useStore((s) => s.runtimes);
 	const streaming = useStore((s) => s.session?.isStreaming ?? false);
 	const { open, setOpen, ref } = usePopover();
+	const [installing, setInstalling] = useState<string | null>(null);
+	const [placement, setPlacement] = useState({ above: true, maxHeight: undefined as number | undefined });
+	useLayoutEffect(() => {
+		const anchor = ref?.current;
+		if (!open || !anchor) return;
+		const measure = () => {
+			const rect = anchor.getBoundingClientRect();
+			const above = Math.max(0, rect.top - 20);
+			const below = Math.max(0, window.innerHeight - rect.bottom - 20);
+			setPlacement({ above: above >= below, maxHeight: Math.min(window.innerHeight * 0.7, Math.max(above, below)) });
+		};
+		measure();
+		window.addEventListener("resize", measure);
+		return () => window.removeEventListener("resize", measure);
+	}, [open, ref]);
 
 	const selected = useSelectedRuntime(mode);
 	// A guest below operate on a workspace share cannot move the chat to another agent.
 	const locked = runtimeLocked(useSharedGrant(useStore((s) => s.session?.id)));
-	const busy = mode === "session" && (streaming || locked);
+	const busy = !!installing || (mode === "session" && (streaming || locked));
 	if (agents.length === 0) return null;
 
-	const choose = (info: RuntimeInfo) => {
-		if (busy || !info.health.available || info.id === selected?.id) return;
-		setOpen(false);
-		if (mode === "draft") void setDraftAgent(info);
-		else void switchRuntime(info);
+	const choose = async (info: RuntimeInfo) => {
+		if (busy || (!info.health.available && !info.health.installable) || (info.health.available && info.id === selected?.id)) return;
+		setInstalling(info.id);
+		try {
+			await selectRuntime(info, mode);
+			setOpen(false);
+		} catch (err) {
+			toast(err instanceof Error ? err.message : String(err), "error");
+		} finally {
+			setInstalling(null);
+		}
 	};
 
 	return (
-		<div ref={ref} className="md:relative">
+		<div ref={ref} className="relative">
 			<button
 				type="button"
 				onClick={() => setOpen(!open)}
@@ -115,26 +138,27 @@ export function RuntimeMenu({ mode, footer = false }: { mode: "draft" | "session
 				{!footer && <ChevronDown className="size-3 shrink-0 opacity-60" />}
 			</button>
 			{open && (
-				<div className="absolute bottom-full left-3 right-3 z-40 mb-2 max-h-[70vh] overflow-y-auto md:left-0 md:right-auto md:w-80 animate-rise rounded-xl border border-ink-700 bg-pop sheen">
+				<div style={{ maxHeight: placement.maxHeight }} className={clsx("absolute right-0 z-40 max-h-[70vh] w-[min(20rem,calc(100vw-2rem))] overflow-y-auto md:left-0 md:right-auto md:w-80 animate-rise rounded-xl border border-ink-700 bg-pop sheen", placement.above ? "bottom-full mb-2" : "top-full mt-2")}>
 					<div className="px-3.5 pt-3 pb-2">
 						<div className="text-sm font-medium text-ink-100">{t("title")}</div>
-						<div className="mt-0.5 text-xs text-ink-500">{busy ? t("busy") : mode === "draft" ? t("hintDraft") : t("hintSession")}</div>
+						<div className="mt-0.5 text-xs text-ink-500">{installing ? t("installing") : busy ? t("busy") : mode === "draft" ? t("hintDraft") : t("hintSession")}</div>
 					</div>
 					<div className="px-1.5 pb-1.5">
 						{agents.map((a) => {
 							const ok = a.health.available;
+							const selectable = ok || a.health.installable === true;
 							const on = a.id === selected?.id;
-							const reason = ok ? "" : [a.kind !== "pi" && isAndroid() ? t("needServer") : null, a.health.reason ?? t("unavailable")].filter(Boolean).join(" · ");
+							const reason = installing === a.id ? t("installing") : ok ? "" : a.health.installable ? t("install") : a.health.reason ?? t("unavailable");
 							return (
 								<button
 									key={a.id}
 									type="button"
-									disabled={!ok || busy}
-									onClick={() => choose(a)}
+									disabled={!selectable || busy}
+									onClick={() => void choose(a)}
 									className={clsx(
 										"flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors disabled:cursor-not-allowed",
 										on ? "bg-ember-500/10" : "enabled:hover:bg-ink-800",
-										(!ok || busy) && !on && "opacity-60",
+										(!selectable || busy) && !on && "opacity-60",
 									)}
 								>
 									<Mark id={a.id} kind={a.kind} name={a.name} dim={!ok} />
@@ -151,7 +175,7 @@ export function RuntimeMenu({ mode, footer = false }: { mode: "draft" | "session
 											<span className="block text-xs text-ink-500">{t("builtin")}</span>
 										) : null}
 									</span>
-									{on && <Check className="size-4 shrink-0 text-ember-300" />}
+									{installing === a.id ? <LoaderCircle className="size-4 shrink-0 animate-spin text-ember-300" /> : on && <Check className="size-4 shrink-0 text-ember-300" />}
 								</button>
 							);
 						})}

@@ -10,8 +10,8 @@ const M = defineMessages({
 	zh: {
 		title: "Agent 模式",
 		hint: "切换后从下一句话开始生效，不重载会话",
-		host: "Default",
-		hostDesc: "pi 自带的提示词与全部工具",
+		host: "默认模式",
+		hostDesc: "使用内置提示词和全部工具",
 		workspace: "工作区默认",
 		session: "仅本会话",
 		inherit: "跟随工作区默认",

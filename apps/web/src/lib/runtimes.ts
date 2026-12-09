@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { isAndroid, isTauri, loadMode } from "./backend.ts";
+import { useStore } from "./store.ts";
 
 /** One on-demand runtime (Python, Go, Rust, Git, ...) as reported by the desktop/Android shell. */
 export interface RuntimeItem {
@@ -129,7 +130,7 @@ export const installApt = (id: string, label: string, packages: string[]) => apt
 export const uninstallApt = (id: string, label: string, packages: string[]) => aptJob("uninstall", id, label, packages);
 
 const MAX_LOG = 300;
-let started = false;
+let initialization: Promise<void> | undefined;
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
 	const { invoke } = await import("@tauri-apps/api/core");
@@ -185,16 +186,19 @@ function onEvent(e: ProgressEvent): void {
 }
 
 /** Subscribes to install progress once and loads the list. Safe to call from several components. */
-export async function initRuntimes(): Promise<void> {
-	if (started || !isTauri()) return;
-	started = true;
+export function initRuntimes(): Promise<void> {
+	if (!isTauri()) return Promise.resolve();
+	return initialization ??= initializeRuntimes();
+}
+
+async function initializeRuntimes(): Promise<void> {
 	// The list first: it must not wait on the event subscription.
 	const loading = Promise.all([refreshRuntimes(), refreshApt()]);
 	try {
 		const { listen } = await import("@tauri-apps/api/event");
 		await listen<ProgressEvent>("runtime://progress", (ev) => onEvent(ev.payload));
 	} catch (err) {
-		started = false;
+		initialization = undefined;
 		useRuntimes.setState({ loadError: `event: ${String(err)}` });
 	}
 	await loading;
@@ -206,16 +210,16 @@ interface EnvDelta {
 }
 
 /** Hands the installed runtimes' PATH entries and variables to the running local server, so the next command sees them. */
-export async function syncServerEnv(): Promise<void> {
+export async function syncServerEnv(required = false): Promise<void> {
 	try {
 		const delta = await invoke<EnvDelta>("runtime_env");
-		const { useStore } = await import("./store.ts");
 		const client = useStore.getState().client;
 		if (!client) return;
 		// Nothing installed yet leaves the server's own environment alone.
 		await client.rpc("runtime.env", delta);
 		useRuntimes.setState({ restartNeeded: false });
-	} catch {
+	} catch (err) {
+		if (required) throw err;
 		// An older server without this RPC, or a remote one: the restart notice stays as the fallback.
 	}
 }
@@ -248,11 +252,11 @@ const asked = new Set<string>();
 
 /**
  * Looks at a finished shell command: if it failed because a tool is missing and an on-demand runtime provides it,
- * raises an install prompt. Each runtime is offered once per app run; declining it silences it.
+ * installs it automatically and tells the originating conversation to continue once it is ready.
  */
-export function noteToolResult(toolName: string, result: unknown): void {
+export function noteToolResult(toolName: string, result: unknown, sessionId?: string): void {
 	const state = useRuntimes.getState();
-	if (!state.available || (toolName !== "bash" && toolName !== "powershell")) return;
+	if (!state.available || !["bash", "powershell", "exec_command", "shell"].includes(toolName.toLowerCase())) return;
 	const text = typeof result === "string" ? result : JSON.stringify(result ?? "");
 	// Windows' python.exe Store stub prints this instead of "not found".
 	let command = /Python was not found/i.test(text) ? "python" : undefined;
@@ -268,11 +272,70 @@ export function noteToolResult(toolName: string, result: unknown): void {
 			}
 		}
 	}
-	if (!id || !command || asked.has(id)) return;
+	if (!id || !command) return;
+	const requestKey = `${sessionId ?? ""}:${id}`;
+	if (asked.has(requestKey)) return;
 	const item = state.items.find((i) => i.id === id);
-	if (!item || !item.supported || item.installed || item.installing) return;
-	asked.add(id);
-	useRuntimes.setState((s) => ({ requests: { ...s.requests, [id as string]: { id: id as string, command: command as string } } }));
+	if (!item || !item.supported || item.installed) return;
+	asked.add(requestKey);
+	void (async () => {
+		const client = useStore.getState().client;
+		if (sessionId && client?.router?.clientFor(sessionId) && client.router.clientFor(sessionId) !== client) {
+			asked.delete(requestKey);
+			return;
+		}
+		await ensureRuntime(id);
+		if (sessionId && client && useStore.getState().client === client) {
+			await client.rpc("chat.prompt", { sessionId, text: `${item.name} 运行环境已自动安装并就绪。请重试刚才因缺少 ${command} 而失败的操作，继续完成当前任务。`, delivery: "followUp" });
+		}
+	})().catch(() => {
+		asked.delete(requestKey);
+		// The progress card displays installation errors and cancellation.
+	});
+}
+
+const preparing = new Map<string, Promise<void>>();
+let installQueue: Promise<void> = Promise.resolve();
+
+/** Waits for the background native installer, joining concurrent requests for the same runtime. */
+export function ensureRuntime(id: string): Promise<void> {
+	const existing = preparing.get(id);
+	if (existing) return existing;
+	const task = installQueue.catch(() => {}).then(async () => {
+		await initRuntimes();
+		const item = useRuntimes.getState().items.find((i) => i.id === id);
+		if (item?.installed) return syncServerEnv(true);
+		if (!item?.supported) throw new Error(`当前设备无法安装 ${id}`);
+		// Native installs share a rootfs and accept one job at a time, including manual store installs.
+		await new Promise<void>((resolve) => {
+			const idle = () => !Object.values(useRuntimes.getState().jobs).some((job) => !job.finished);
+			if (idle()) return resolve();
+			const off = useRuntimes.subscribe(() => { if (idle()) { off(); resolve(); } });
+		});
+		if (useRuntimes.getState().items.find((i) => i.id === id)?.installed) return syncServerEnv(true);
+		const previous = useRuntimes.getState().jobs[id];
+		await new Promise<void>((resolve, reject) => {
+			const off = useRuntimes.subscribe((state) => {
+				const job = state.jobs[id];
+				if (!job?.finished || job === previous) return;
+				off();
+				if (job.ok) resolve();
+				else reject(new Error(job.error || "安装已取消或失败"));
+			});
+			void installRuntime(id);
+		});
+		await refreshRuntimes();
+		await syncServerEnv(true);
+	}).finally(() => preparing.delete(id));
+	preparing.set(id, task);
+	installQueue = task;
+	return task;
+}
+
+/** Android agent packages need the Linux Node/npm runtime before their RPC installation starts. */
+export async function prepareAgentRuntime(): Promise<void> {
+	if (!isTauri() || !isAndroid() || loadMode() !== "local") return;
+	await ensureRuntime("node");
 }
 
 export function dismissRequest(id: string): void {

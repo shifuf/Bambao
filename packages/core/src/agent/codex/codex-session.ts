@@ -76,6 +76,7 @@ export class CodexSession implements RuntimeSession {
 	readonly id: string;
 	readonly cwd: string;
 	private threadId = "";
+	private createdHere = false;
 	private readonly services: RuntimeServices;
 	private readonly gate: PermissionGate;
 	private readonly hooks: SessionHooks | undefined;
@@ -194,7 +195,7 @@ export class CodexSession implements RuntimeSession {
 			this.grant = services.relay.grant(this.id, choice.gatewayId, () => {
 				const g = services.gateway(choice.gatewayId);
 				return g && gatewayAs(g, "openai-responses");
-			});
+			}, "codex");
 		}
 
 		// Codex reads its provider and MCP server from its own config; a per-session home keeps tokens and threads apart.
@@ -252,8 +253,10 @@ export class CodexSession implements RuntimeSession {
 		].join("\n");
 		await writeFile(join(home, "config.toml"), toml, "utf8");
 
+		const env: Record<string, string | undefined> = withLoopbackNoProxy({ ...process.env, ...(this.opts.env ?? {}), CODEX_HOME: home, ...(this.grant ? { BAMBAO_GW_TOKEN: this.grant.token } : {}), BAMBAO_MCP_TOKEN: busSession.token });
+		delete env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE;
 		this.server = new AppServer({
-			env: withLoopbackNoProxy({ ...process.env, ...(this.opts.env ?? {}), CODEX_HOME: home, ...(this.grant ? { BAMBAO_GW_TOKEN: this.grant.token } : {}), BAMBAO_MCP_TOKEN: busSession.token }),
+			env,
 			cwd: this.cwd,
 			executable: this.opts.executable,
 			onNotification: (method, params) => this.onNotification(method, params),
@@ -270,16 +273,24 @@ export class CodexSession implements RuntimeSession {
 		const policy = this.policy();
 		const developerInstructions = (await this.staticContext()) || null;
 		if (this.threadId) {
-			await server.request("thread/resume", { threadId: this.threadId, cwd: this.cwd, ...this.modelArg(), approvalPolicy: policy.approval, developerInstructions });
-			if (!this.mapper.messages.length) {
+			try {
+				await server.request("thread/resume", { threadId: this.threadId, cwd: this.cwd, ...this.modelArg(), approvalPolicy: policy.approval, developerInstructions });
+			} catch (err) {
+				// Codex may not persist a thread before its first turn. A provider switch restarts the process.
+				if (!this.createdHere || this.mapper.messages.length || !/no rollout found for thread id/i.test(err instanceof Error ? err.message : String(err))) throw err;
+				this.threadId = "";
+			}
+			if (this.threadId && !this.mapper.messages.length) {
 				const read = await server.request("thread/read", { threadId: this.threadId, includeTurns: true }).catch(() => undefined);
 				const turns = read?.thread?.turns;
 				if (Array.isArray(turns)) this.mapper.setMessages(replayThread(turns, this.model.provider, this.model.id));
 			}
-		} else {
+		}
+		if (!this.threadId) {
 			const res = await server.request("thread/start", { cwd: this.cwd, ...this.modelArg(), approvalPolicy: policy.approval, sandbox: sandboxMode(policy.sandbox), developerInstructions });
 			this.threadId = String(res?.thread?.id ?? "");
 			if (!this.threadId) throw new Error("codex did not return a thread id");
+			this.createdHere = true;
 		}
 	}
 
@@ -301,7 +312,7 @@ export class CodexSession implements RuntimeSession {
 		const mode = this.gate.mode;
 		if (!this.gate.unattended && (mode === "bypassPermissions" || mode === "auto")) return { approval: "never", sandbox: { type: "dangerFullAccess" } };
 		// On Windows Codex' sandbox needs elevated setup; the gate is the guard there.
-		if (process.platform === "win32") return { approval: "untrusted", sandbox: { type: "dangerFullAccess" } };
+		if (process.platform === "win32" || process.env.BAMBAO_PROOT) return { approval: "untrusted", sandbox: { type: "dangerFullAccess" } };
 		// Plan mode needs no read-only sandbox: the gate refuses changes, and the sandbox cannot be widened once the plan is approved mid-turn.
 		return { approval: "untrusted", sandbox: { type: "workspaceWrite", writableRoots: [this.cwd], networkAccess: false, excludeTmpdirEnvVar: false, excludeSlashTmp: false } };
 	}

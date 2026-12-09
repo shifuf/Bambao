@@ -212,6 +212,11 @@ export async function discoverBackend(): Promise<BackendTarget | null> {
 			const r = remote ?? loadServerHistory()[0];
 			return r ? targetFromUrl(r.url, r.token) : null;
 		}
+		if (isAndroid() && await localSupported()) {
+			const target = await startLocal();
+			saveMode("local");
+			return target;
+		}
 		return null;
 	}
 	const remote = loadRemote();

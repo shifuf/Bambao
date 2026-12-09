@@ -91,6 +91,7 @@ describe("Claude Code through the host", { timeout: 120_000 }, () => {
 		llm.enqueue({ blocks: [{ type: "text", text: "first answer" }] });
 		await host.call("chat.prompt", { sessionId: snap.id, text: "remember the number 42" });
 		await settled(snap.id);
+		expect(llm.requests.at(-1)?.headers["user-agent"]).toMatch(/^(?:claude-cli|claude-code)\//i);
 		list = await host.call("session.list", {});
 		const entry = list.find((s) => s.id === snap.id)!;
 		expect(entry.firstMessage).toContain("remember the number 42");
